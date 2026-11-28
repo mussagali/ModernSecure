@@ -10,7 +10,7 @@ const files = readdirSync(path.join(root, 'supabase/migrations')).filter(name =>
 const parts = [];
 const manifest = [];
 for (const name of files) {
-  const original = readFileSync(path.join(root, 'supabase/migrations', name), 'utf8');
+  const original = readFileSync(path.join(root, 'supabase/migrations', name), 'utf8').replace(/\r\n/g, '\n');
   let sql = original;
   if (name === '20261011000800_role_boundaries.sql') {
     const boundary = sql.indexOf('create unique index staff_one_primary_admin');

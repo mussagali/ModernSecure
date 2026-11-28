@@ -10,10 +10,10 @@ import { NavIcon, type NavIconName } from "./NavIcon";
 
 import { staffNavigation, type StaffRole } from "../lib/workspace-navigation";
 const mobilePrimary = new Map([
+  ["/staff/overview", "Сегодня"],
   ["/staff/cases", "Дела"],
   ["/staff/clients", "Клиенты"],
   ["/staff/inbox", "Сообщения"],
-  ["/staff/chat", "Коллеги"],
 ]);
 const russianPlural = new Intl.PluralRules("ru-RU");
 function unreadCaseLabel(count: number) {
@@ -86,14 +86,14 @@ export function StaffMobileNav({ role, unreadCount, pendingCount = 0, reference 
     return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
   }, []);
 
-  return <nav className="staff-mobile-primary-nav" aria-label="Основные разделы панели">
+  return <nav className={`staff-mobile-primary-nav${reference && role !== "lawyer" ? " staff-mobile-today-nav" : ""}`} aria-label="Основные разделы панели">
     {primary.map((item) => {
       const active = isActive(path, item.href, role);
       return <Link key={item.href} href={item.href}
         aria-label={item.href === "/staff/inbox" && unreadCases !== null && unreadCases > 0 ? `${item.label}, ${unreadCaseLabel(unreadCases)}` : item.label}
         aria-current={active ? "page" : undefined}
         className={`staff-mobile-primary-link${active ? " is-active" : ""}`}>
-        <span className="staff-nav-icon"><NavigationIcon name={item.icon} reference={reference} /></span>
+        <span className="staff-nav-icon"><NavigationIcon name={item.href === "/staff/overview" ? "calendar" : item.icon} reference={reference} /></span>
         <span>{mobilePrimary.get(item.href) ?? (item.href === "/staff" ? "Главная" : "Проверка")}</span>
         {item.href === "/staff/inbox" && unreadCases !== null && unreadCases > 0 && <b className="staff-mobile-inbox-badge" aria-hidden="true">{unreadCases > 99 ? "99+" : unreadCases}</b>}
       </Link>;

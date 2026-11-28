@@ -1,0 +1,168 @@
+.client-app.sovz {
+  --portal-ink: #161923;
+  --portal-muted: #555e71;
+  --portal-canvas: #f2f3f5;
+  --portal-accent: #3d3ba5;
+  --portal-tint: #e9e8f6;
+  --portal-green: #176842;
+  --portal-green-tint: #e4f3e9;
+  --portal-amber: #814600;
+  --portal-amber-tint: #fff1db;
+  --portal-red: #a91f18;
+  --portal-line: #e6e7ec;
+  --portal-nav: calc(66px + env(safe-area-inset-bottom, 0px));
+}
+.client-portal { display: grid; width: min(100%, 43rem); gap: 12px; margin-inline: auto; color: var(--portal-ink); min-width: 0; }
+.client-portal, .client-mobile-nav, .client-app .case-conversation-screen { font-family: system-ui, sans-serif; }
+.client-portal-stack { display: grid; gap: 12px; min-width: 0; }
+.client-portal-header, .client-split, .client-header-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.client-portal-header { align-items: flex-start; padding: 4px 3px 2px; }
+.sovz .client-portal-header h1 { margin: 0; font-size: clamp(1.5rem, 6vw, 1.875rem); line-height: 1.12; letter-spacing: -.035em; font-weight: 750; overflow-wrap: anywhere; }
+.client-portal-header p, .client-portal :is(small, .client-subtle) { color: var(--portal-muted); }
+.client-portal-header p { margin: 4px 0; font-size: .875rem; overflow-wrap: anywhere; }
+.client-portal-header p:first-child { margin-top: 0; }
+.client-header-actions { flex: none; gap: 8px; }
+.client-portal a { text-decoration: none; }
+.client-surface { min-width: 0; margin: 0; padding: 18px; border-radius: 18px; background: #fff; color: var(--portal-ink); overflow-wrap: anywhere; }
+.sovz .client-surface h2 { margin: 0 0 10px; font-size: 1.0625rem; font-weight: 750; letter-spacing: -.02em; }
+.sovz .client-surface .client-split h2 { margin: 0; }
+.client-surface p { margin: 5px 0 0; font-size: .875rem; color: var(--portal-muted); }
+.client-subtle { font-size: .8125rem; }
+.client-round, .client-icon-button, .client-language-button {
+  display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px;
+  border: 0; border-radius: 50%; padding: 0; color: var(--portal-accent); background: var(--portal-tint); font-weight: 750;
+}
+.client-app .client-language-button { background: #fff; border: 1px solid var(--portal-line); color: var(--portal-ink); width: auto; min-width: 54px; padding: 0 10px; border-radius: 99px; font-size: .8125rem; }
+.client-app :is(.client-language-button, .client-round, .client-icon-button):is(a, button):hover { background: var(--portal-tint); color: var(--portal-accent); }
+.client-app .sovz-sidebar > form { margin: 12px; }
+.client-needed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 16px; min-height: 68px; border-radius: 18px; color: var(--portal-amber); background: var(--portal-amber-tint); }
+.client-needed .client-round { background: #ffe2ae; color: var(--portal-amber); }
+.client-needed small, .client-needed strong { display: block; }
+.client-portal .client-needed small { color: var(--portal-amber); font-size: .8125rem; font-weight: 700; }
+.client-needed strong { color: var(--portal-ink); line-height: 1.3; font-size: .9375rem; margin-top: 3px; overflow-wrap: anywhere; }
+.sovz .client-case-preview h2 { margin: 12px 0 0; font-size: 1.1875rem; }
+.client-case-preview p { line-height: 1.45; }
+.client-tag { display: inline-flex; width: fit-content; max-width: 100%; flex-shrink: 0; align-items: center; min-height: 23px; padding: 3px 9px; border-radius: 99px; background: var(--portal-tint); color: var(--portal-accent); font-size: .75rem; font-weight: 700; }
+.client-tag[data-state=waiting] { background: var(--portal-amber-tint); color: var(--portal-amber); }
+.client-tag[data-state=overdue] { background: #fcebea; color: var(--portal-red); }
+.client-stage-progress { display: flex; gap: 4px; margin: 15px 0 6px; }
+.client-stage-progress span { height: 5px; flex: 1 1 0; border-radius: 99px; background: #dedfe7; }
+.client-stage-progress [data-state=done] { background: var(--portal-accent); }
+.client-stage-progress [data-state=current] { background: #a6a4d7; }
+.client-app :is(.client-card-link,.client-inline-link,.client-portal-links a) { color: var(--portal-accent); font-weight: 700; }
+.client-card-link { display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: 8px; margin-bottom: -7px; font-size: .875rem; }
+.client-inline-link { display: inline-flex; align-items: center; min-height: 44px; width: fit-content; font-size: .875rem; }
+.client-app :is(.client-card-link,.client-inline-link,.client-portal-links a):hover { text-decoration: underline; }
+.client-app .client-primary, .client-app .client-dark-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; border-radius: 13px;
+  padding: 9px 14px; font-weight: 720; text-align: center; color: #fff; background: var(--portal-accent); border: 0;
+}
+.client-app .client-primary { width: 100%; font-size: .9375rem; }
+.client-app .client-primary:hover { color: #fff; background: #302e89; }
+.client-app .client-dark-button { min-height: 44px; background: var(--portal-ink); font-size: .8125rem; }
+.client-pay-amount { margin: 3px 0 12px; align-items: flex-end; }
+.client-pay-amount > strong { font-size: clamp(1.5rem, 6vw, 1.95rem); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.client-pay-amount > div { text-align: end; }
+.client-pay-amount :is(b,small) { display: block; font-size: .8125rem; }
+.client-payment-progress { display: grid; gap: 6px; margin: 0 0 12px; color: var(--portal-muted); font-size: .8125rem; }
+.client-payment-progress .client-split > span:last-child { white-space: nowrap; }
+.client-payment-progress progress { display: block; width: 100%; height: 8px; appearance: none; border: 0; border-radius: 99px; color: var(--portal-green); background: var(--portal-line); overflow: hidden; }
+.client-payment-progress progress::-webkit-progress-bar { background: var(--portal-line); }
+.client-payment-progress progress::-webkit-progress-value { background: var(--portal-green); border-radius: 99px; }
+.client-payment-progress progress::-moz-progress-bar { background: var(--portal-green); border-radius: 99px; }
+.client-portal-payments .client-payment-summary { display: flex; flex-direction: column; gap: 12px; }
+.client-portal-payments .client-pay-amount { margin: 0; }
+.client-portal-payments .client-payment-progress { order: 1; border-top: 1px solid var(--portal-line); padding-top: 12px; margin: 0; }
+.client-message-preview { display: grid; color: var(--portal-ink); grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; align-items: start; }
+.client-message-preview > span:nth-child(2) { display: grid; gap: 3px; }
+.client-message-preview > span:nth-child(2) small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.4; }
+.client-message-preview > span:last-child { display: grid; justify-items: end; gap: 6px; }
+.client-unread, .client-nav-icon b { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 99px; background: #b92b22; color: white; font-size: .6875rem; font-weight: 750; }
+.client-lawyer { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 10px; align-items: center; }
+.client-lawyer div { display: grid; gap: 2px; }
+.client-stage-timeline, .client-document-list, .client-installments { list-style: none; margin: 0; padding: 0; }
+.client-stage-timeline li { display: grid; position: relative; grid-template-columns: 28px minmax(0,1fr); gap: 12px; padding: 8px 0 12px; }
+.client-stage-timeline li:not(:last-child)::before { content: ""; position: absolute; top: 30px; left: 13px; width: 2px; height: calc(100% - 17px); background: var(--portal-line); }
+.client-stage-timeline li[data-state=done]:not(:last-child)::before { background: #238451; }
+.client-step { display: inline-grid; place-items: center; width: 28px; height: 28px; z-index: 1; border-radius: 50%; background: #fff; color: var(--portal-muted); border: 2px solid #dcdde5; font-size: .75rem; font-weight: 750; }
+.client-stage-timeline li[data-state=done] .client-step { background: #218350; border-color: #218350; color: #fff; }
+.client-stage-timeline li[data-state=current] .client-step, .client-installments li[data-state=current] .client-step { background: var(--portal-accent); border-color: var(--portal-accent); color: #fff; }
+.client-stage-timeline li > div { display: grid; justify-items: start; gap: 4px; padding-top: 2px; font-size: .9375rem; }
+.client-stage-timeline time { font-size: .8125rem; color: var(--portal-muted); }
+.client-stage-timeline li[data-state=current] p { width: 100%; padding: 10px 12px; margin: 2px 0 0; border-radius: 12px; background: var(--portal-canvas); color: var(--portal-ink); }
+.client-stage-timeline li[data-state=upcoming] p { margin: 0; }
+.client-document-list { margin-top: 12px; }
+.client-document-list li { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 4px 5px; border-radius: 12px; }
+.client-document-list li:is([data-state=missing],[data-state=returned],[data-state=incomplete]) { background: var(--portal-amber-tint); }
+.client-document-list li > a:first-child, .client-document-list > a { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; color: var(--portal-ink); font-size: .875rem; }
+.client-document-list a > span:nth-child(2) { display: grid; gap: 2px; flex: 1 1 auto; }
+.client-document-list a small { font-size: .8125rem; }
+.client-document-list .client-round { width: 34px; height: 34px; border-radius: 10px; color: var(--portal-muted); background: var(--portal-canvas); }
+.client-document-list [data-state=accepted] .client-round { color: var(--portal-green); background: var(--portal-green-tint); }
+.client-document-list li:is([data-state=missing],[data-state=returned],[data-state=incomplete]) .client-round { color: var(--portal-amber); background: #ffe2ae; }
+.client-portal-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: .875rem; }
+.client-portal-links a { min-height: 44px; display: inline-flex; align-items: center; padding-inline: 3px; }
+.client-contract-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.client-contract-tabs a { padding: 10px; border-radius: 10px; background: #fff; font-size: .8125rem; }
+.client-contract-tabs a[aria-current] { color: var(--portal-accent); background: var(--portal-tint); font-weight: 700; }
+.client-installments li + li { border-top: 1px solid var(--portal-line); }
+.client-installments li[data-state=current] { background: var(--portal-tint); border-radius: 13px; }
+.client-installments li[data-state=paid] .client-step { background: var(--portal-green-tint); border-color: transparent; color: var(--portal-green); }
+.client-installments summary { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 9px; min-height: 61px; list-style: none; cursor: pointer; padding: 8px 5px; font-size: .875rem; }
+.client-installments summary > span:not(.client-step) { display: grid; gap: 3px; }
+.client-installments summary > span:last-child { text-align: end; max-width: min(100%, 10rem); }
+.client-installments time { font-weight: 700; }
+.client-installments li[data-state=paid] summary > span:last-child small { color: var(--portal-green); }
+.client-installments li[data-state=overdue] summary > span:last-child small { color: var(--portal-red); }
+.client-installment-detail, .client-receipt { padding: 8px 6px 12px; overflow-wrap: anywhere; }
+.client-payment-resources details + details { border-top: 1px solid var(--portal-line); }
+.client-payment-resources summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; font-size: .875rem; }
+.client-payment-resources summary svg { flex: none; color: var(--portal-muted); }
+.client-payment-resources summary > span { margin-left: auto; color: var(--portal-muted); font-size: .8125rem; }
+.client-payment-resources summary::-webkit-details-marker, .client-installments summary::-webkit-details-marker { display: none; }
+.client-payment-resources p, .client-payment-resources form { margin-bottom: 10px; }
+.client-payment-details { white-space: pre-wrap; overflow-wrap: anywhere; }
+.client-payment-sheet { border: 0; padding: 0; width: min(calc(100% - 32px), 28rem); max-height: calc(100dvh - 24px); color: var(--portal-ink); background: #fff; border-radius: 20px; }
+.client-payment-sheet::backdrop { background: rgb(19 23 34 / 50%); }
+.client-payment-sheet-body { display: grid; gap: 12px; padding: 18px; overflow-wrap: anywhere; }
+.client-payment-sheet h2 { margin: 0; font-size: 1.375rem; letter-spacing: -.025em; }
+.client-payment-sheet p { margin: 3px 0 0; font-size: .875rem; color: var(--portal-muted); }
+.client-payment-sheet .client-payment-note { text-align: center; font-size: .8125rem; }
+.client-payment-methods { display: grid; list-style: none; gap: 8px; margin: 0; padding: 0; }
+.client-payment-methods li { display: flex; align-items: center; gap: 10px; min-height: 55px; padding: 8px 10px; border: 1px solid var(--portal-line); border-radius: 12px; }
+.client-payment-methods li[data-available=true] { background: var(--portal-tint); border-color: var(--portal-accent); }
+.client-payment-methods .client-round { width: 36px; height: 36px; border-radius: 10px; background: #fff; }
+.client-payment-methods :is(strong,small) { display: block; }
+.client-payment-methods small { color: var(--portal-muted); }
+.client-mobile-nav { display: none; }
+.product-ui .client-app .account-detail:has(.client-portal) > .client-case-heading { display: none; }
+
+@media (max-width:700px) {
+  .client-app.sovz { background: var(--portal-canvas); }
+  .client-app.sovz .sovz-workspace { padding-bottom: calc(var(--portal-nav) + 14px); }
+  .client-app.sovz:has(.client-portal-home) .sovz-workspace,
+  .client-app.sovz:has(.client-portal-case,.client-portal-payments) .sovz-workspace { padding: max(14px,env(safe-area-inset-top, 0px)) 14px calc(var(--portal-nav) + 14px); }
+  .client-app.sovz:has(.client-portal,.case-conversation-screen) > .sovz-menu-toggle:not([aria-expanded=true]) { display: none; }
+  .client-app.sovz:has(.client-portal-case,.client-portal-payments,.case-conversation-screen) .client-header { display: none; }
+  .product-ui .client-app .account-page:has(.client-portal) .account-detail { width: 100%; margin: 0; padding: 0; }
+  .client-app .account-detail:has(.client-portal,.case-conversation-screen) > .case-nav,
+  .client-app .account-detail:has(.client-portal,.case-conversation-screen) > .account-case-topline:not(:has(.account-case-switcher)),
+  .client-app .account-detail:has(.client-portal,.case-conversation-screen) > .account-case-topline > .account-back { display: none; }
+  .client-app .account-detail:has(.client-portal,.case-conversation-screen) > .account-case-topline { justify-content: flex-end; margin: 0 0 6px; }
+  .client-app.sovz:has(.client-portal) .sovz-footer { display: none; }
+  .client-mobile-nav {
+    display: grid; position: fixed; z-index: 30; inset: auto 0 0; grid-template-columns: repeat(4,minmax(0,1fr));
+    height: var(--portal-nav); padding: 4px max(8px,env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(8px,env(safe-area-inset-left, 0px));
+    border-top: 1px solid var(--portal-line); background: #fff;
+  }
+  .client-mobile-nav a { display: grid; justify-items: center; align-content: center; min-height: 48px; gap: 4px; color: var(--portal-muted); font-size: .75rem; font-weight: 650; text-decoration: none; }
+  .client-mobile-nav a[aria-current=page] { color: var(--portal-accent); }
+  .client-nav-icon { position: relative; display: grid; place-items: center; width: 52px; height: 27px; border-radius: 99px; }
+  .client-mobile-nav a[aria-current=page] .client-nav-icon { background: var(--portal-tint); }
+  .client-nav-icon b { position: absolute; top: -2px; right: 1px; min-width: 17px; height: 17px; }
+  .client-payment-sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: 20px 20px 0 0; }
+  .client-payment-sheet-body { padding-bottom: max(18px,env(safe-area-inset-bottom, 0px)); }
+  .product-ui .client-app.sovz .sovz-workspace:has(.case-conversation-screen) { padding: env(safe-area-inset-top, 0px) 0 var(--portal-nav); }
+  .product-ui .client-app.sovz .account-detail:has(.case-conversation-screen) { padding: 0; }
+  .product-ui .client-app.sovz .case-conversation-screen { border: 0; border-radius: 0; }
+}

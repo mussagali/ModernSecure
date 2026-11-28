@@ -3,13 +3,14 @@
 import { uploadForm } from "../lib/direct-upload";
 
 import { NavIcon } from "./NavIcon";
+import { clientText, type ClientLanguage } from "../lib/client-language";
 
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import styles from "./DocumentUploadForm.module.css";
 
-type Props = { caseId: string; requestId: string; view: "client" | "staff" };
+type Props = { caseId: string; requestId: string; view: "client" | "staff"; language?: ClientLanguage };
 type Metadata = { name: string; mime: string; size: number; sha256: string };
 type QueuedFile = { id: number; file: File; name: string; mime: string };
 type BatchFile = Metadata & { id: string; path: string };
@@ -74,8 +75,9 @@ async function uploadFile(sessionId: string, fileId: string, file: File, onProgr
   if (result?.ok !== true || result?.fileId !== fileId) throw new Error("Сервер не подтвердил загрузку. Повторите попытку.");
 }
 
-export function DocumentUploadForm({ caseId, requestId, view }: Props) {
+export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }: Props) {
   const router = useRouter();
+  const t = (ru: string, kk: string) => clientText(language, ru, kk);
   const [files, setFiles] = useState<QueuedFile[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [locked, setLocked] = useState(false);
@@ -244,36 +246,36 @@ export function DocumentUploadForm({ caseId, requestId, view }: Props) {
   }
 
   const statusLabels: Record<FileState, string> = {
-    waiting: "Ожидает", uploading: "Передаётся", processing: "Обрабатывается",
-    uploaded: "Передан", error: "Ошибка",
+    waiting: t("Ожидает", "Күтуде"), uploading: t("Передаётся", "Жүктелуде"), processing: t("Обрабатывается", "Өңделуде"),
+    uploaded: t("Передан", "Жүктелді"), error: t("Ошибка", "Қате"),
   };
 
   return <form className={styles.form} onSubmit={send}>
-    <label className={styles.picker}>Добавить файлы
+    <label className={styles.picker}>{t("Добавить файлы", "Файлдар қосу")}
       <input ref={input} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" onChange={addFiles} disabled={locked || working} />
     </label>
-    <small>До 10 файлов: 20 МБ на файл и 100 МБ за отправку. Порядок можно изменить до отправки.</small>
+    <small>{t("До 10 файлов: 20 МБ на файл и 100 МБ за отправку. Порядок можно изменить до отправки.", "10 файлға дейін: әр файл 20 МБ-қа дейін, барлығы 100 МБ-қа дейін. Файлдардың ретін жібермей тұрып өзгертуге болады.")}</small>
     {files.length > 0 && <>
-      <div className={styles.summary}>{files.length} из 10 файлов · {(totalBytes / 1024 / 1024).toFixed(1)} из 100 МБ</div>
+      <div className={styles.summary}>{files.length} / 10 {t("файлов", "файл")} · {(totalBytes / 1024 / 1024).toFixed(1)} / 100 МБ</div>
       <ol className={styles.list}>{files.map((item, index) => {
         const status = fileStates[item.id] ?? "waiting";
         return <li className={styles.item} key={item.id}>
           <div className={styles.fileInfo}><strong>{item.name}</strong><small>{(item.file.size / 1024 / 1024).toFixed(1)} МБ · {statusLabels[status]}{status === "uploading" ? ` ${progress[item.id] ?? 0}%` : ""}</small></div>
           {!locked && !working && <div className={styles.controls}>
-            <button type="button" aria-label={`Поднять ${item.name}`} disabled={index === 0} onClick={() => move(index, -1)}><NavIcon name="up" size={18} /></button>
-            <button type="button" aria-label={`Опустить ${item.name}`} disabled={index === files.length - 1} onClick={() => move(index, 1)}><NavIcon name="down" size={18} /></button>
-            <button type="button" aria-label={`Убрать ${item.name}`} onClick={() => setFiles((current) => current.filter((entry) => entry.id !== item.id))}>Убрать</button>
+            <button type="button" aria-label={t(`Поднять ${item.name}`, `${item.name}: жоғары жылжыту`)} disabled={index === 0} onClick={() => move(index, -1)}><NavIcon name="up" size={18} /></button>
+            <button type="button" aria-label={t(`Опустить ${item.name}`, `${item.name}: төмен жылжыту`)} disabled={index === files.length - 1} onClick={() => move(index, 1)}><NavIcon name="down" size={18} /></button>
+            <button type="button" aria-label={t(`Убрать ${item.name}`, `${item.name} файлын алып тастау`)} onClick={() => setFiles((current) => current.filter((entry) => entry.id !== item.id))}>{t("Убрать", "Алып тастау")}</button>
           </div>}
-          {(status === "uploading" || status === "processing" || status === "uploaded") && <progress className={styles.progress} value={progress[item.id] ?? 0} max={100} aria-label={`Передача ${item.name}`} />}
+          {(status === "uploading" || status === "processing" || status === "uploaded") && <progress className={styles.progress} value={progress[item.id] ?? 0} max={100} aria-label={t(`Передача ${item.name}`, `${item.name} файлын жүктеу`)} />}
         </li>;
       })}</ol>
     </>}
     {message && <p className={phase === "aborted" ? styles.notice : styles.error} role="alert">{message}</p>}
-    {working && <p className={styles.notice} role="status">{phase === "hashing" ? "Проверяем файлы…" : phase === "preparing" ? "Подготавливаем отправку…" : phase === "processing" ? "Завершаем отправку…" : "Отправляем файлы по очереди…"}</p>}
+    {working && <p className={styles.notice} role="status">{phase === "hashing" ? t("Проверяем файлы…", "Файлдар тексерілуде…") : phase === "preparing" ? t("Подготавливаем отправку…", "Файлдар жіберуге дайындалуда…") : phase === "processing" ? t("Завершаем отправку…", "Жіберу аяқталуда…") : t("Отправляем файлы по очереди…", "Файлдар кезекпен жіберілуде…")}</p>}
     <div className={styles.actions}>
-      <button type="submit" disabled={working || files.length === 0}>{locked ? "Повторить отправку" : "Отправить файлы"}</button>
-      {working && <button type="button" className={styles.secondary} onClick={abort}>Остановить</button>}
-      {locked && !working && <button type="button" className={styles.secondary} onClick={startOver}>Изменить набор</button>}
+      <button type="submit" disabled={working || files.length === 0}>{locked ? t("Повторить отправку", "Қайта жіберу") : t("Отправить файлы", "Файлдарды жіберу")}</button>
+      {working && <button type="button" className={styles.secondary} onClick={abort}>{t("Остановить", "Тоқтату")}</button>}
+      {locked && !working && <button type="button" className={styles.secondary} onClick={startOver}>{t("Изменить набор", "Файлдар жинағын өзгерту")}</button>}
     </div>
   </form>;
 }

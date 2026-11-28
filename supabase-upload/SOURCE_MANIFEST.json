@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "20261114010400",
-  "installSha256": "baebc7c8ae8cfefed2e8317b97722e9d7b8ce2659fc83d392f07523e5253dc90",
+  "schemaVersion": "20261128010500",
+  "installSha256": "c642ec30cc7e33e61db1af2774fb5efafec359a0af4bdd6f5fced19da1bbcf42",
   "note": "Migration 008 owner-specific provisioning removed. Original migrations remain unchanged. Supabase CLI migration history is not modified.",
   "migrations": [
     {
@@ -521,6 +521,11 @@
     {
       "file": "20261114010400_account_deletion_requests.sql",
       "sha256": "a2e4f058ba8f4bf5631c18ff5410b8774c1af8f35f8afbe52723222fd782115c",
+      "adapted": false
+    },
+    {
+      "file": "20261128010500_staff_payment_overview.sql",
+      "sha256": "09e1fe47e222b4a187d964d223ebbcb99d86a5ba7ee72516c9e49ba655cc3ffe",
       "adapted": false
     }
   ]

@@ -3,17 +3,20 @@
 import { uploadForm } from "../lib/direct-upload";
 
 import { NavIcon } from "./NavIcon";
+import { ReferenceIcon } from "./ReferenceIcon";
 
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import { canPreviewFile } from "../lib/file-preview";
+import { clientDate, clientLabel, clientText, type ClientLanguage } from "../lib/client-language";
 import styles from "./CaseConversation.module.css";
 
 type Attachment = { id: string; original_name: string; size_bytes: number; detected_mime_type: string | null; position: number };
 type Message = { id: string; sender_user_id: string; body: string; created_at: string; message_attachments: Attachment[] };
 type MessageCursor = { created_at: string; id: string };
+type Milestone = { id: string; created_at: string; title: string };
 
 type Props = {
   caseId: string;
@@ -22,6 +25,12 @@ type Props = {
   backHref: string;
   backLabel?: string;
   contactName: string;
+  contactSubtitle?: string;
+  phone?: string;
+  language?: ClientLanguage;
+  milestones?: Milestone[];
+  documentAction?: { href: string; label: string };
+  quickQuestion?: string;
   viewer: "staff" | "client";
   userId: string;
   clientUserId?: string | null;
@@ -41,8 +50,6 @@ const maxFiles = 5;
 const maxFileBytes = 20 * 1024 * 1024;
 const maxTotalBytes = 40 * 1024 * 1024;
 const allowedExtensions = /\.(pdf|jpe?g|png|heic|heif)$/i;
-const dateFormatter = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Almaty" });
-const timeFormatter = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Almaty" });
 
 function formatSize(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} КБ` : `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
@@ -60,9 +67,12 @@ function FileIcon({ image = false }: { image?: boolean }) {
     : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>;
 }
 
-export default function CaseConversation({ caseId, caseNumber, caseTitle, backHref, backLabel = "Вернуться к делу", contactName, viewer, userId, clientUserId, senderNames, businessHours, responseExpectation, messages, olderCursor, canSend, unread, readControl, initialNotice, initialError }: Props) {
+export default function CaseConversation({ caseId, caseNumber, caseTitle, backHref, backLabel, contactName, contactSubtitle, phone, language = "ru", milestones, documentAction, quickQuestion, viewer, userId, clientUserId, senderNames, businessHours, responseExpectation, messages, olderCursor, canSend, unread, readControl, initialNotice, initialError }: Props) {
   const router = useRouter();
+  const t = (ru: string, kk: string) => clientText(language, ru, kk);
+  const goBack = backLabel ?? t("Вернуться к делу", "Іске оралу");
   const inputRef = useRef<HTMLInputElement>(null);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const followLatestRef = useRef(true);
   const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
@@ -301,69 +311,84 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     } finally { setSending(false); }
   }
 
+  const oldest = visibleMessages[0]?.created_at;
+  const timeline = [
+    ...visibleMessages.map((message) => ({ ...message, type: "message" as const })),
+    ...(milestones ?? []).filter((event) => !historyCursor || !oldest || Date.parse(event.created_at) >= Date.parse(oldest))
+      .map((event) => ({ ...event, type: "milestone" as const })),
+  ].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
   let previousDay = "";
-  return <section className={styles.chat} aria-label={`Переписка по делу № ${caseNumber}`}>
+  return <section className={styles.chat} data-viewer={viewer} aria-label={t(`Переписка по делу № ${caseNumber}`, `№ ${caseNumber} іс бойынша чат`)}>
     <header className={styles.header}>
-      <Link href={backHref} className={styles.backButton} aria-label={backLabel} title={backLabel}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></Link>
+      <Link href={backHref} className={styles.backButton} aria-label={goBack} title={goBack}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></Link>
       <div className={styles.avatar} aria-hidden="true">{contactName.trim().charAt(0).toUpperCase() || "С"}</div>
-      <div className={styles.headerText}><h1>{contactName}</h1><span title={caseTitle}>Дело № {caseNumber} · {caseTitle}</span></div>
-      <div className={styles.headerRight}>{unread > 0 && <span className={styles.unread}>{unread} новых среди последних</span>}<span className={`${styles.connection} ${connection === "live" ? styles.connectionLive : ""}`} aria-live="polite"><i aria-hidden="true" />{connection === "live" ? "Автообновление" : connection === "offline" ? "Нет соединения" : "Синхронизация"}</span></div>
+      <div className={styles.headerText}><h1>{contactName}</h1><span title={caseTitle}>{contactSubtitle ?? t(`Дело № ${caseNumber} · ${caseTitle}`, `№ ${caseNumber} іс · ${clientLabel(language, caseTitle)}`)}</span></div>
+      <div className={styles.headerRight}>{unread > 0 && <span className={styles.unread}>{t(`${unread} новых среди последних`, `Соңғылардың ішінде ${unread} жаңа хабарлама`)}</span>}<span className={`${styles.connection} ${connection === "live" ? styles.connectionLive : ""}`} aria-live="polite"><i aria-hidden="true" />{connection === "live" ? t("Автообновление", "Автоматты жаңарту") : connection === "offline" ? t("Нет соединения", "Байланыс жоқ") : t("Синхронизация", "Синхрондау")}</span></div>
+      {phone && <a className={styles.phone} href={`tel:${phone}`} aria-label={t("Позвонить в компанию", "Компанияға қоңырау шалу")}><ReferenceIcon name="Phone" size={18} /></a>}
     </header>
 
-    {viewer === "client" && <div className={styles.serviceInfo}>
-      {(businessHours?.trim() || responseExpectation?.trim()) && <div>{businessHours?.trim() && <span>Время работы: {businessHours.trim()}</span>}{responseExpectation?.trim() && <span>Срок ответа: {responseExpectation.trim()}</span>}</div>}
-      <Link href="/account/help">Контакты и помощь</Link>
+    {viewer === "client" && <div className={styles.serviceInfo} data-compact={Boolean(phone && !businessHours?.trim() && !responseExpectation?.trim())}>
+      {(businessHours?.trim() || responseExpectation?.trim()) && <div>{businessHours?.trim() && <span>{t("Время работы", "Жұмыс уақыты")} · {businessHours.trim()}</span>}{responseExpectation?.trim() && <span>{t("Срок ответа", "Жауап беру мерзімі")} · {responseExpectation.trim()}</span>}</div>}
+      <Link href="/account/help">{t("Контакты и помощь", "Байланыс және көмек")}</Link>
     </div>}
 
-    {(historyCursor || historyError) && <nav className={styles.historyNav} aria-label="История переписки">
-      <button type="button" onClick={loadOlder} disabled={!historyCursor || historyLoading}>{historyLoading ? "Загружаем историю…" : "Показать предыдущие сообщения"}</button>
+    {(historyCursor || historyError) && <nav className={styles.historyNav} aria-label={t("История переписки", "Хабарламалар тарихы")}>
+      <button type="button" onClick={loadOlder} disabled={!historyCursor || historyLoading}>{historyLoading ? t("Загружаем историю…", "Тарих жүктелуде…") : t("Показать предыдущие сообщения", "Алдыңғы хабарламаларды көрсету")}</button>
       {historyError && <span role="alert">{historyError}</span>}
     </nav>}
 
     <div className={styles.timeline} ref={timelineRef} onScroll={onTimelineScroll}><div className={styles.messageStack}>
-      {visibleMessages.length === 0 ? <div className={styles.empty}>
+      {timeline.length === 0 ? <div className={styles.empty}>
         <div className={styles.emptyIcon} aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M5 7.5A3.5 3.5 0 0 1 8.5 4h15A3.5 3.5 0 0 1 27 7.5v13a3.5 3.5 0 0 1-3.5 3.5H13l-6 4v-4.5A3.5 3.5 0 0 1 5 20.5v-13Z"/><path d="M10 11h12M10 16h8"/></svg></div>
-        <h2>Начните разговор</h2><p>Сообщения и файлы по этому делу будут храниться здесь. Прикрепите документ или просто напишите вопрос.</p>
-      </div> : visibleMessages.map((message) => {
-        const day = dateFormatter.format(new Date(message.created_at));
+        <h2>{t("Начните разговор", "Әңгімені бастаңыз")}</h2><p>{t("Задайте вопрос или прикрепите документ.", "Сұрақ қойыңыз немесе құжат тіркеңіз.")}</p>
+      </div> : timeline.map((message) => {
+        const day = clientDate(message.created_at, language);
         const showDay = day !== previousDay;
         previousDay = day;
+        if (message.type === "milestone") return <div key={`stage-${message.id}`} className={styles.messageGroup}>
+          {showDay && <div className={styles.day}><span>{day}</span></div>}
+          <div className={styles.milestone}><ReferenceIcon name="Check" size={16} />{t("Новый этап", "Жаңа кезең")} · {clientLabel(language, message.title)}</div>
+        </div>;
         const own = message.sender_user_id === userId;
-        const author = own ? "Вы" : senderNames[message.sender_user_id]
-          ?? (viewer === "staff" && message.sender_user_id === clientUserId ? contactName : "Участник дела");
+        const author = own ? t("Вы", "Сіз") : senderNames[message.sender_user_id]
+          ?? (viewer === "staff" && message.sender_user_id === clientUserId ? contactName : t("Участник дела", "Іске қатысушы"));
         return <div key={message.id} className={styles.messageGroup}>
           {showDay && <div className={styles.day}><span>{day}</span></div>}
           <article className={`${styles.bubble} ${own ? styles.own : styles.other}`}>
             {!own && <span className={styles.author}>{author}</span>}
             {(message.body !== "Вложение" || message.message_attachments.length === 0) && <p>{message.body}</p>}
             {message.message_attachments.length > 0 && <div className={styles.attachments}>
-              {[...message.message_attachments].sort((a, b) => a.position - b.position).map((file) => <a key={file.id} className={styles.fileCard} href={`/api/message-attachments/${file.id}${canPreviewFile(file.detected_mime_type) ? "?preview=1" : ""}`} target="_blank" rel="noopener noreferrer" aria-label={`${canPreviewFile(file.detected_mime_type) ? "Открыть" : "Скачать"} файл ${file.original_name}`}>
+              {[...message.message_attachments].sort((a, b) => a.position - b.position).map((file) => <a key={file.id} className={styles.fileCard} href={`/api/message-attachments/${file.id}${canPreviewFile(file.detected_mime_type) ? "?preview=1" : ""}`} target="_blank" rel="noopener noreferrer" aria-label={canPreviewFile(file.detected_mime_type) ? t(`Открыть файл ${file.original_name}`, `${file.original_name} файлын ашу`) : t(`Скачать файл ${file.original_name}`, `${file.original_name} файлын жүктеп алу`)}>
                 <span className={styles.fileIcon}><FileIcon image={Boolean(file.detected_mime_type?.startsWith("image/"))}/></span>
-                <span className={styles.fileInfo}><strong>{file.original_name}</strong><small>{formatSize(file.size_bytes)} · {canPreviewFile(file.detected_mime_type) ? "Открыть" : "Скачать"}</small></span>
+                <span className={styles.fileInfo}><strong>{file.original_name}</strong><small>{formatSize(file.size_bytes)} · {canPreviewFile(file.detected_mime_type) ? t("Открыть", "Ашу") : t("Скачать", "Жүктеп алу")}</small></span>
                 <svg className={styles.fileArrow} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
               </a>)}
             </div>}
-            <time dateTime={message.created_at}>{timeFormatter.format(new Date(message.created_at))}</time>
+            <time dateTime={message.created_at}>{clientDate(message.created_at, language, { hour: "2-digit", minute: "2-digit" })}</time>
           </article>
         </div>;
       })}
     </div></div>
 
-    {showJump && <button type="button" className={styles.jumpButton} onClick={() => { if (timelineRef.current) timelineRef.current.scrollTop = timelineRef.current.scrollHeight; followLatestRef.current = true; setShowJump(false); }}>К последним сообщениям</button>}
+    {showJump && <button type="button" className={styles.jumpButton} onClick={() => { if (timelineRef.current) timelineRef.current.scrollTop = timelineRef.current.scrollHeight; followLatestRef.current = true; setShowJump(false); }}>{t("К последним сообщениям", "Соңғы хабарламаларға өту")}</button>}
 
     <div className={styles.footer}>
       {readControl && <div className={styles.readControl}>{readControl}</div>}
       {(error || notice) && <div className={`${styles.feedback} ${error ? styles.feedbackError : ""}`} role={error ? "alert" : "status"}>{error || notice}</div>}
-      {!canSend ? <div className={styles.closed}>Отправка сообщений по этому делу сейчас недоступна.</div> :
+      {!canSend ? <div className={styles.closed}>{t("Отправка сообщений по этому делу сейчас недоступна.", "Бұл іс бойынша хабарлама жіберу әзірге қолжетімсіз.")}</div> :
         <form className={`${styles.composer} ${dragging ? styles.dragging : ""}`} onSubmit={send} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={onDrop}>
+          {(documentAction || quickQuestion && !body.trim()) && <div className={styles.quickActions}>
+            {documentAction && <Link href={documentAction.href}>{documentAction.label}</Link>}
+            {quickQuestion && !body.trim() && <button type="button" disabled={sending} onClick={() => { changeDraft(quickQuestion); draftRef.current?.focus(); }}>{quickQuestion}</button>}
+          </div>}
           {files.length > 0 && <div className={styles.queued} aria-label="Выбранные файлы">{files.map((file, index) => <div className={styles.queuedFile} key={`${file.name}-${file.lastModified}-${index}`}><span className={styles.queuedIcon}><FileIcon image={file.type.startsWith("image/")}/></span><span title={file.name}>{file.name}</span><small>{formatSize(file.size)}</small><button type="button" onClick={() => { setFiles(files.filter((_, position) => position !== index)); keyRef.current = null; }} aria-label={`Убрать ${file.name}`} disabled={sending}><NavIcon name="close" size={18} /></button></div>)}</div>}
           <div className={styles.composeRow}>
             <input ref={inputRef} id={`chat-files-${viewer}`} className={styles.hiddenFile} type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" multiple onChange={(event) => addFiles(Array.from(event.target.files ?? []))} disabled={sending} tabIndex={-1} aria-hidden="true" />
-            <button type="button" className={styles.attachButton} title="Прикрепить файлы" aria-label="Прикрепить файлы" onClick={() => inputRef.current?.click()} disabled={sending}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m8 12.5 6.5-6.5a3.5 3.5 0 0 1 5 5l-9 9a5 5 0 0 1-7-7l9.5-9.5"/></svg></button>
-            <textarea value={body} onChange={(event) => changeDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder="Напишите сообщение…" aria-label="Сообщение" rows={1} maxLength={4000} disabled={sending} />
-            <button className={styles.sendButton} type="submit" disabled={sending || (!body.trim() && files.length === 0)} aria-label={sending ? "Отправляется" : "Отправить сообщение"} title="Отправить сообщение"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m5 12 14-7-3 14-4-6-7-1Z"/><path d="m12 13 7-8"/></svg></button>
+            <button type="button" className={styles.attachButton} title={t("Прикрепить файлы", "Файл тіркеу")} aria-label={t("Прикрепить файлы", "Файл тіркеу")} onClick={() => inputRef.current?.click()} disabled={sending}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m8 12.5 6.5-6.5a3.5 3.5 0 0 1 5 5l-9 9a5 5 0 0 1-7-7l9.5-9.5"/></svg></button>
+            <textarea ref={draftRef} value={body} onChange={(event) => changeDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={viewer === "staff" ? "Напишите сообщение…" : t("Сообщение юристу", "Заңгерге хабарлама")} aria-label={t("Сообщение", "Хабарлама")} rows={1} maxLength={4000} disabled={sending} />
+            <button className={styles.sendButton} type="submit" disabled={sending || (!body.trim() && files.length === 0)} aria-label={sending ? t("Отправляется", "Жіберілуде") : t("Отправить сообщение", "Хабарлама жіберу")}><NavIcon name="up" size={22} /></button>
           </div>
-          <div className={styles.composeHint}><span>PDF и изображения до 20 МБ · Enter | отправить, Shift+Enter | новая строка</span><span>{files.length}/5 файлов</span></div>
+          <div className={styles.composeHint}><span>{t("PDF и изображения до 20 МБ · Enter отправляет сообщение", "PDF және суреттер 20 МБ-қа дейін · Enter хабарламаны жібереді")}</span><span>{files.length}/5 {t("файлов", "файл")}</span></div>
           {dragging && <div className={styles.dropOverlay}>Отпустите файлы, чтобы прикрепить</div>}
         </form>}
     </div>

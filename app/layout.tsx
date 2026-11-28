@@ -9,6 +9,7 @@ import "./workspace-design.css";
 import "./reference-design.css";
 import "./staff-reference.css";
 import "./auth-reference.css";
+import "./client-portal.css";
 
 export const metadata: Metadata = {
   title: "Современная защита | Рабочее пространство",

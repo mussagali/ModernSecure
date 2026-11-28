@@ -14,3 +14,19 @@ export function installmentPaidAmounts(payments: Payment[], allocations: Allocat
   }
   return totals;
 }
+
+export function paymentSchedule<T extends { id: string; amount_kzt: string | number; cancelled_at: string | null }>(rows: T[], paidByInstallment: Map<string, bigint>) {
+  const active = rows.filter((row) => !row.cancelled_at).map((row) => {
+    const amount = toKztCents(row.amount_kzt);
+    const paid = paidByInstallment.get(row.id) ?? BigInt(0);
+    return { ...row, amount, paid, remaining: paid < amount ? amount - paid : BigInt(0) };
+  });
+  const next = active.findIndex((row) => row.remaining > BigInt(0));
+  return {
+    next: next < 0 ? undefined : { ...active[next], position: next + 1 },
+    count: active.length,
+    paidCount: active.filter((row) => row.remaining === BigInt(0)).length,
+    paid: active.reduce((sum, row) => sum + row.amount - row.remaining, BigInt(0)),
+    total: active.reduce((sum, row) => sum + row.amount, BigInt(0)),
+  };
+}

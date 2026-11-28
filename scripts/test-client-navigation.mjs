@@ -54,20 +54,20 @@ function load(filename) {
   return loadedModule.exports;
 }
 const Shell = load('components/ClientShell.tsx').ClientShell;
-const activeLabels = props => [...renderToStaticMarkup(React.createElement(Shell, props)).matchAll(/<a\b[^>]*aria-current="page"[^>]*>(.*?)<\/a>/g)].map(match => match[1].replace(/<[^>]*>/g, ''));
-for (const [section, label] of Object.entries({ messages: 'Чат с юристом', tasks: 'Задачи', documents: 'Документы', payments: 'Договор и оплаты' })) {
+const activeLabels = props => [...renderToStaticMarkup(React.createElement(Shell, { language: 'ru', ...props })).matchAll(/<a\b[^>]*aria-current="page"[^>]*>(.*?)<\/a>/g)].map(match => match[1].replace(/<[^>]*>/g, ''));
+for (const [section, labels] of Object.entries({ messages: ['Чат с юристом', 'Чат'], tasks: ['Задачи', 'Дело'], documents: ['Документы', 'Дело'], payments: ['Договор и оплаты', 'Оплата'] })) {
   search = new URLSearchParams({ section, q: 'sample', status: 'open' });
-  assert.deepEqual(activeLabels({}), [label]);
-  assert.deepEqual(activeLabels({ caseId }), [label]);
+  assert.deepEqual(activeLabels({}), labels);
+  assert.deepEqual(activeLabels({ caseId }), labels);
 }
 search = new URLSearchParams();
-assert.deepEqual(activeLabels({}), ['Мои дела']);
+assert.deepEqual(activeLabels({}), ['Мои дела', 'Дело']);
 pathname = `/account/cases/${caseId}`;
-assert.deepEqual(activeLabels({ caseId }), ['Мои дела']);
+assert.deepEqual(activeLabels({ caseId }), ['Мои дела', 'Дело']);
 pathname += '/messages';
-assert.deepEqual(activeLabels({ caseId }), ['Чат с юристом']);
+assert.deepEqual(activeLabels({ caseId }), ['Чат с юристом', 'Чат']);
 pathname = '/account';
-assert.deepEqual(activeLabels({}), ['Главная']);
+assert.deepEqual(activeLabels({}), ['Главная', 'Главная']);
 
 const Page = load('app/account/select-case/page.tsx').default;
 const render = async params => renderToStaticMarkup(await Page({ searchParams: Promise.resolve(params) }));

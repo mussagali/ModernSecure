@@ -75,6 +75,17 @@
 .queuedFile button { flex: none; width: 48px; height: 48px; padding: 10px; color: var(--danger); background: transparent; }
 .queuedFile button:hover { background: var(--danger-soft); }
 .dropOverlay { position: absolute; inset: 0; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius:10px; color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; pointer-events: none; }
+.phone { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; color: var(--ink); background: var(--canvas); }
+.milestone { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 6px; justify-self: center; margin-bottom: 10px; padding: 6px 10px; border-radius: 9px; color: #176842; background: #e4f3e9; font-size: .8125rem; font-weight: 650; }
+.milestone svg { flex: none; }
+.quickActions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 0; }
+.quickActions > :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; padding: 5px 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 99px; font: inherit; font-size: .8125rem; font-weight: 650; text-decoration: none; }
+.quickActions > :is(a,button):hover { color: var(--accent-ink); background: var(--accent-soft); }
+.chat[data-viewer=client] .bubble.own { color: white; background: var(--portal-accent, #3d3ba5); }
+.chat[data-viewer=client] .bubble.own time { color: #f0effc; }
+.chat[data-viewer=client] .sendButton { background: var(--portal-accent, #3d3ba5); color: #fff; border-radius: 50%; }
+.chat[data-viewer=client] .readControl button, .chat[data-viewer=client] .quickActions > button { background: #fff; color: var(--ink); }
+.chat[data-viewer=client] .readControl button { padding-inline: 8px; }
 @media(max-width: 700px) {
   .header { padding: 12px; gap: 8px; }
   .avatar { display: none; }
@@ -88,4 +99,17 @@
   .historyNav { padding-inline: 12px; flex-wrap: wrap; }
   .composeHint span:first-child { display: none; }
   .composeHint { justify-content: flex-end; }
+  .chat[data-viewer=client] .header { min-height: 56px; padding: 5px 10px; }
+  .chat[data-viewer=client] .headerRight { margin-left: auto; }
+  .chat[data-viewer=client] .headerRight .unread { display: none; }
+  .chat[data-viewer=client] .headerRight .connection { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .chat[data-viewer=client] .avatar { display: grid; width: 35px; height: 35px; }
+  .chat[data-viewer=client] .backButton { width: 44px; }
+  .chat[data-viewer=client] .serviceInfo a { min-height: 44px; }
+  .chat[data-viewer=client] .serviceInfo[data-compact=true] { display: none; }
+  .chat[data-viewer=client] .timeline { background: var(--portal-canvas, #f2f3f5); }
+  .chat[data-viewer=client] .messageStack { justify-content: flex-start; }
+  .chat[data-viewer=client] .composer { border: 0; background: #fff; }
+  .chat[data-viewer=client] .composeRow textarea { border-radius: 99px; padding-inline: 12px; background: var(--portal-canvas, #f2f3f5); }
+  .chat[data-viewer=client] .composeHint { display: none; }
 }

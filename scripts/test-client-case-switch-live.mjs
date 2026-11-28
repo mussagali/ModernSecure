@@ -55,10 +55,9 @@ try {
     const response = await fetch(new URL(`/account/cases/${selected.id}`, base), { headers, redirect: "manual" });
     assert.equal(response.status, 200, `Cannot open case ${selected.case_number}`);
     const html = await response.text();
-    assert.ok(html.includes(`<h1>${selected.title}</h1>`), `Wrong case heading for ${selected.case_number}`);
-    assert.ok(html.includes("Что нужно сделать"), "Case overview has no next-action section");
-    assert.ok(html.includes("ОТВЕТСТВЕННЫЙ ЮРИСТ") && html.includes("ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ ДЕЛА"),
-      "Case overview lacks the assigned lawyer or update date");
+    assert.ok(html.includes("<h1>Моё дело</h1>") && html.includes(selected.title), `Wrong case heading for ${selected.case_number}`);
+    assert.ok(html.includes("Ваш юрист") && html.includes("Ход дела") && html.includes('id="case-documents"'),
+      "Case overview lacks the lawyer, timeline or document list");
     const { data: version, error: versionError } = await client.from("service_template_versions")
       .select("service_id").eq("id", selected.service_version_id).single();
     assert.ifError(versionError);
@@ -84,7 +83,7 @@ try {
       { headers, redirect: "manual" });
     assert.equal(paymentsResponse.status, 200, `Cannot open payments for ${selected.case_number}`);
     const paymentsHtml = await paymentsResponse.text();
-    assert.ok(paymentsHtml.includes("Договор и оплаты"), "Payments page lost case context");
+    assert.ok(paymentsHtml.includes("<h1>Оплата</h1>") && paymentsHtml.includes("График платежей"), "Payments page lost the payment schedule");
     const { data: terms, error: termsError } = await client.from("payment_schedule")
       .select("contract_id").eq("case_id", selected.id);
     assert.ifError(termsError);

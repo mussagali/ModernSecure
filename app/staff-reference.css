@@ -155,3 +155,45 @@
 .product-ui .staff-reference .chat-directory-search svg { flex:none; }
 .product-ui .staff-reference .staff-reference-account > .staff-reference-person { display:flex; align-items:center; gap:.625rem; padding:.75rem; }
 .product-ui .staff-reference .staff-reference-account > .staff-reference-person small { display:block; font-size:.75rem; color:var(--muted); }
+
+.staff-today { display: none; }
+@media (max-width: 700px) {
+  .product-ui .staff-reference:has(.staff-today) .sovz-workspace { padding-top: max(12px,env(safe-area-inset-top, 0px)); }
+  .product-ui .staff-reference:has(.staff-today) .sovz-topbar { padding: 0; min-height: 0; margin: 0 0 6px; gap: 6px; }
+  .product-ui .staff-reference:has(.staff-today) .sovz-transfer { min-height: 44px; border-radius: 99px; background: #161923; font-size: .8125rem; }
+  .product-ui .staff-reference:has(.staff-today) :is(.staff-reference-welcome,.staff-attention-strip) { display: none; }
+  .staff-today { display: grid; gap: 12px; min-width: 0; color: #161923; font-family: system-ui, sans-serif; }
+  .staff-today header { padding: 0 3px; }
+  .staff-today header p { margin: 0 0 3px; color: #555e71; font-size: .875rem; }
+  .staff-today header p::first-letter { text-transform: uppercase; }
+  .staff-today h1 { margin: 0; line-height: 1.12; font-size: 1.65rem; letter-spacing: -.03em; }
+  .staff-today h2 { margin: 0 0 6px; font-size: 1.0625rem; }
+  .staff-today section { background: #fff; border-radius: 18px; padding: 14px 16px; }
+  .staff-today ul { list-style: none; margin: 0; padding: 0; }
+  .staff-today li a { display: grid; grid-template-columns: 38px minmax(0,1fr) auto; gap: 10px; align-items: center; min-height: 58px; padding: 7px 0; color: #161923; text-decoration: none; }
+  .staff-today li + li { border-top: 1px solid #ececf0; }
+  .staff-today li a > span:nth-child(2), .staff-today-payment-grid > div { display: grid; gap: 2px; }
+  .staff-today strong { font-size: .9375rem; overflow-wrap: anywhere; }
+  .staff-today small { font-size: .8125rem; color: #555e71; overflow-wrap: anywhere; }
+  .staff-today-icon, .staff-today li b { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 99px; color: #3d3ba5; background: #e9e8f6; }
+  .staff-today li b { width: auto; min-width: 25px; height: 25px; padding: 0 6px; color: #fff; background: #3d3ba5; font-size: .8125rem; }
+  .staff-today [data-tone=urgent] .staff-today-icon { color: #a91f18; background: #fcebea; }
+  .staff-today [data-tone=urgent] b { background: #a91f18; }
+  .staff-today [data-tone=waiting] :is(.staff-today-icon,b) { color: #814600; background: #ffe2ae; }
+  .staff-today .staff-today-review { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-top: 5px; border-top: 1px solid #ececf0; font-size: .8125rem; }
+  .staff-today-review svg { flex: none; }
+  .staff-today .staff-today-review[data-clear=true] { color: #176842; }
+  .staff-today-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .staff-today-heading h2 { margin: 0; }
+  .staff-today-heading a { display: inline-flex; align-items: center; min-height: 44px; color: #3d3ba5; font-size: .8125rem; font-weight: 700; }
+  .staff-today-payment-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .staff-today-payment-grid > div { background: #f2f3f5; border-radius: 13px; padding: 10px; }
+  .staff-today-payment-grid > div[data-tone=urgent] { background: #fcebea; }
+  .staff-today-payment-grid strong { font-size: clamp(1rem,4.2vw,1.25rem); font-variant-numeric: tabular-nums; }
+  .staff-today-payment-grid [data-tone=urgent] small:first-child { color: #a91f18; }
+  .product-ui .staff-reference:has(.staff-mobile-today-nav) .staff-mobile-nav { background: #fff; }
+  .product-ui .staff-reference .staff-mobile-today-nav .staff-mobile-more { display: none; }
+  .product-ui .staff-reference .staff-mobile-today-nav .staff-mobile-primary-link.is-active { color: #3d3ba5; background: transparent; }
+  .product-ui .staff-reference .staff-mobile-today-nav .staff-mobile-primary-link.is-active .staff-nav-icon { color: #3d3ba5; background: #e9e8f6; border-radius: 99px; min-width: 46px; }
+  .product-ui .staff-reference .staff-mobile-today-nav .staff-mobile-inbox-badge { background: #b92b22; }
+}

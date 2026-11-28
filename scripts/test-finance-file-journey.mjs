@@ -113,10 +113,12 @@ function loader(overrides = {}, environment = {}) {
     } }).outputText;
     const require = name => {
       if (name === 'server-only') return {};
+      if (name === 'next/headers') return { cookies: async () => ({ get: () => undefined }) };
       if (name.endsWith('.css')) return {};
       if (name === 'next/navigation') return { redirect, notFound: () => { throw new Error('NOT_FOUND'); } };
       if (!name.startsWith('.')) return nativeRequire(name);
       const target = path.resolve(path.dirname(full), name);
+      if (target.endsWith('.json')) return JSON.parse(readFileSync(target, 'utf8'));
       if (Object.hasOwn(overrides, target)) return overrides[target];
       for (const suffix of ['', '.ts', '.tsx', '.js']) if (existsSync(target + suffix)) return load(target + suffix);
       throw new Error(`Missing module ${target}`);
@@ -271,6 +273,25 @@ try {
     return { allocated: allocation };
   });
 
+  await check('Staff payment overview shows only outstanding balances in the Almaty calendar', async () => {
+    const summary = async (user) => (await as(user, 'select * from public.staff_payment_overview()')).rows.map((row) => Object.values(row).map(Number));
+    const original = (await db.query('select due_on::text from public.payment_schedule where id=$1', [scheduleB])).rows[0].due_on;
+    const setRelativeDate = (offset) => db.query("update public.payment_schedule set due_on=(now() at time zone 'Asia/Almaty')::date+$2::int where id=$1", [scheduleB, offset]);
+    try {
+      await setRelativeDate(-1);
+      assert.deepEqual(await summary(owner), [[300, 1, 0, 0]]);
+      assert.deepEqual(await summary(client), [[0, 0, 0, 0]]);
+      assert.deepEqual(await summary(lawyer), [[0, 0, 0, 0]]);
+      await assert.rejects(as(null, 'select * from public.staff_payment_overview()'), /permission denied/);
+      await setRelativeDate(0);
+      assert.deepEqual(await summary(owner), [[0, 0, 300, 1]]);
+      await setRelativeDate(7);
+      assert.deepEqual(await summary(owner), [[0, 0, 0, 0]]);
+    } finally {
+      await db.query('update public.payment_schedule set due_on=$2 where id=$1', [scheduleB, original]);
+    }
+  });
+
   async function paymentPage(user, staff) {
     const supabase = clientAdapter(user);
     const overrides = staff ? { [path.join(root, 'lib/staff-case')]: { requireStaffCase: async () => ({ supabase, userId: user, staff: { role: 'lawyer' }, item: { status: 'open', is_suspended: false } }) } } : {};
@@ -281,15 +302,15 @@ try {
     writeFileSync(path.join(root, `artifacts/workflow-qa/finance-${name}.html`), `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Local finance fixture</title></head><body><main class="${staff ? 'staff-content' : 'account-content'}">${renderToStaticMarkup(inert(tree))}</main></body></html>`);
   }
   async function summaryPages(expectDue) {
-    const overview = await appLoader(client)('app/account/cases/[id]/CaseOverview.tsx').default({ params: Promise.resolve({ id: caseId }) });
-    const nextPayment = nodes(overview, node => node.props?.href === `/account/cases/${caseId}/payments`)[0];
+    const overview = await appLoader(client)('app/account/cases/[id]/CaseOverview.tsx').default({ params: Promise.resolve({ id: caseId }), home: true });
+    const nextPayment = nodes(overview, node => node.props?.scheduleHref?.startsWith(`/account/cases/${caseId}/payments`))[0]?.props.schedule.next;
     const more = await appLoader(client)('app/account/more/page.tsx').default();
     const morePayment = nodes(more, node => node.props?.className?.includes('client-next-payment'))[0];
     if (expectDue) {
-      assert.match(textOf(nextPayment), /300/);
+      assert.equal(nextPayment?.remaining, BigInt(30000));
       assert.match(textOf(morePayment), /300/);
     } else {
-      assert.match(textOf(nextPayment), /Нет платежей к оплате/);
+      assert.equal(nextPayment, undefined);
       assert.equal(morePayment, undefined);
     }
   }
@@ -297,7 +318,7 @@ try {
     const evidence = [];
     for (const [user, staff] of [[client, false], [finance, true]]) {
       const tree = await paymentPage(user, staff);
-      const article = nodes(tree, n => n.type === 'article' && textOf(n).includes('INSTALLMENT-A'))[0];
+      const article = nodes(tree, n => n.type === (staff ? 'article' : 'li') && textOf(n).includes('INSTALLMENT-A'))[0];
       const actual = textOf(article).replace(/\s+/g, ' ');
       assert.match(actual, /Оплачено/);
       assert.match(actual, /500.*из.*500/);
@@ -314,14 +335,19 @@ try {
     assert.equal(await destination(() => cancelAction(cancelForm)), `/staff/cases/${caseId}/payments?error=conflict`);
     for (const [user, staff] of [[client, false], [finance, true]]) {
       const tree = await paymentPage(user, staff);
-      const article = nodes(tree, n => n.type === 'article' && textOf(n).includes('INSTALLMENT-B'))[0];
+      const article = nodes(tree, n => n.type === (staff ? 'article' : 'li') && textOf(n).includes('INSTALLMENT-B'))[0];
       const actual = textOf(article).replace(/\s+/g, ' ');
       assert.match(actual, /Остаток отменён/);
       assert.match(actual, /200.*из.*500/);
       assert.match(actual, /Remaining obligation waived/);
       assert.equal(nodes(article, n => n.type === 'form').length, 0);
-      const nextDue = nodes(tree, n => (n.type === 'article' || n.type === 'div') && textOf(n).startsWith('Следующий срок'))[0];
-      assert.match(textOf(nextDue), /Нет/);
+      if (staff) {
+        const nextDue = nodes(tree, n => (n.type === 'article' || n.type === 'div') && textOf(n).startsWith('Следующий срок'))[0];
+        assert.match(textOf(nextDue), /Нет/);
+      } else {
+        const summary = nodes(tree, n => n.props?.schedule)[0];
+        assert.equal(summary?.props.schedule.next, undefined);
+      }
       saveFinanceFixture(tree, staff ? 'staff' : 'client', staff);
       evidence.push({ audience: staff ? 'staff' : 'client', cancelledInstallment: actual });
     }
