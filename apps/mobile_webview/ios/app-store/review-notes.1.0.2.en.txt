@@ -1,15 +1,13 @@
-ModernSecure is the workspace of TOO "Sovremennaya Zashchita", a legal services company in Kazakhstan. This update retains bundle ID kz.modernsecure.modernSecure and adds Russian/Kazakh UI for authentication and client workflows. Staff workflows remain in Russian. Published legal documents and authored case content remain in their original language.
+ModernSecure is the workspace of TOO "Sovremennaya Zashchita", a legal services company in Kazakhstan. Version 1.0.2 (6) retains bundle ID kz.modernsecure.modernSecure and adds Russian/Kazakh UI for authentication and client workflows. Staff workflows remain in Russian. Published legal documents and authored case content remain in their original language.
 
 Change language with the ҚАЗ / РУС button on login or in the client menu. The choice persists across navigation and authentication. Native loading errors and download errors follow the selected interface language. The app requires internet and loads https://modern-secure.vercel.app.
 
 The app provides cases, stages, tasks, documents, case conversations and payment information according to role and company activation. The native shell supports back gestures, system file/camera selection and Quick Look previews. Push delivery is not configured for this candidate.
 
-Use the existing activated demo client from the private App Review credential fields. Do not paste credentials into public release notes. Recheck demo access and its synthetic case immediately before submission; this candidate preparation did not change the demo account or accept new agreements.
+Use the activated demo client credentials in the private review fields. This account is isolated to the synthetic case "ДЕМО APPLE — проверка приложения, не юридическая услуга" (MS-2026-000007). Use non-sensitive test attachments and messages. New registrations require email confirmation and company activation.
 
 Account deletion can be requested through Profile → Delete account or the link below login. Requests are processed under the published deletion policy; submitting a request does not immediately erase case records.
 
 Support: https://modern-secure.vercel.app/support
 Privacy: https://modern-secure.vercel.app/privacy
 Deletion: https://modern-secure.vercel.app/delete-account
-
-Candidate status: exported locally with App Store distribution signing. This candidate has not been validated by the App Store upload service, uploaded to TestFlight, or submitted for App Review. Deploy the matching web revision and complete physical-device testing before submission.
