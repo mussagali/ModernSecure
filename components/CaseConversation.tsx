@@ -264,7 +264,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     const candidates = [...files, ...incoming];
     if (candidates.length > maxFiles) { setError(tr("Можно прикрепить не более 5 файлов за раз.")); return; }
     if (candidates.some((file) => !allowedExtensions.test(file.name) || file.name.length > 180 || file.size < 1 || file.size > maxFileBytes)) {
-      setError(tr("Подойдут PDF, JPG, PNG, HEIC и HEIF до 20 МБ каждый; имя файла | до 180 символов.")); return;
+      setError(tr("Подойдут PDF, JPG, PNG, HEIC и HEIF до 20 МБ каждый; имя файла — до 180 символов.")); return;
     }
     if (candidates.reduce((sum, file) => sum + file.size, 0) > maxTotalBytes) {
       setError(tr("Общий размер вложений не должен превышать 40 МБ.")); return;
@@ -294,7 +294,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     event.preventDefault();
     if (sending || !canSend) return;
     if (!body.trim() && !files.length) { setError(tr("Напишите сообщение или прикрепите файл.")); return; }
-    if (!navigator.onLine) { setError(tr("Нет соединения. Сообщение и файлы остались в форме | отправьте их после восстановления сети.")); return; }
+    if (!navigator.onLine) { setError(tr("Нет соединения. Сообщение и файлы остались в форме — отправьте их после восстановления сети.")); return; }
     setSending(true);
     setError("");
     setNotice("");
@@ -317,7 +317,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
       void syncMessagesRef.current();
     } catch (cause) {
       setError(cause instanceof TypeError
-        ? tr("Не удалось связаться с сервером. Сообщение и файлы остались в форме | повторите отправку.")
+        ? tr("Не удалось связаться с сервером. Сообщение и файлы остались в форме — повторите отправку.")
         : cause instanceof Error ? cause.message : tr("Не удалось отправить сообщение. Проверьте соединение и попробуйте ещё раз."));
     } finally { setSending(false); }
   }
@@ -367,7 +367,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
           {showDay && <div className={styles.day}><span>{day}</span></div>}
           <article className={`${styles.bubble} ${own ? styles.own : styles.other}`}>
             {!own && <span className={styles.author}>{author}</span>}
-            {(message.body !== tr("Вложение") || message.message_attachments.length === 0) && <p>{message.body}</p>}
+            {(message.body !== "Вложение" || message.message_attachments.length === 0) && <p>{message.body}</p>}
             {message.message_attachments.length > 0 && <div className={styles.attachments}>
               {[...message.message_attachments].sort((a, b) => a.position - b.position).map((file) => <a key={file.id} className={styles.fileCard} href={`/api/message-attachments/${file.id}${canPreviewFile(file.detected_mime_type) ? "?preview=1" : ""}`} target="_blank" rel="noopener noreferrer" aria-label={canPreviewFile(file.detected_mime_type) ? t(`Открыть файл ${file.original_name}`, `${file.original_name} файлын ашу`) : t(`Скачать файл ${file.original_name}`, `${file.original_name} файлын жүктеп алу`)}>
                 <span className={styles.fileIcon}><FileIcon image={Boolean(file.detected_mime_type?.startsWith("image/"))}/></span>

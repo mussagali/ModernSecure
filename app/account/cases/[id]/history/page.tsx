@@ -1,4 +1,4 @@
-import { clientDate } from "../../../../../lib/client-language";
+import { clientDate, clientLabel } from "../../../../../lib/client-language";
 import Link from "next/link";
 import { getUiText, getClientLanguage } from "../../../../../lib/client-language-server";
 import { ListPagination } from "../../../../../components/ListControls";
@@ -39,7 +39,7 @@ export default async function ClientCaseHistory({ params, searchParams }: {
     <p><Link className="staff-text-link" href={`/account/cases/${id}`}>{tr("Вернуться к делу")}</Link></p>
     {result.data?.length ? <ol className="account-events">{result.data.map(event => <li key={event.id}>
       <time dateTime={event.occurred_at}>{clientDate(event.occurred_at, language)}</time>
-      <strong>{names.get(event.to_stage_id) ?? tr("Изменение этапа")}</strong>
+      <strong>{clientLabel(language, names.get(event.to_stage_id) ?? tr("Изменение этапа"))}</strong>
       <p>{event.client_note}</p>
     </li>)}</ol> : <p className="sovz-muted">{tr("Обновлений пока нет.")}</p>}
     <ListPagination path={`/account/cases/${id}/history`} page={page} count={count} pageSize={pageSize} label={tr("Страницы истории этапов")} />

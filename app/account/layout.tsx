@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { clientText } from "../../lib/client-language";
 import { MobilePush } from "../../components/MobilePush";
 import { getUiText } from "../../lib/client-language-server";
 import { redirect } from "next/navigation";
@@ -9,6 +11,8 @@ import { getClientLanguage } from "../../lib/client-language-server";
 
 import { ClientDataSync } from "../../components/ClientDataSync";
 import { ClientShell } from "../../components/ClientShell";
+
+export async function generateMetadata(): Promise<Metadata> { return { title: clientText(await getClientLanguage(), "Личный кабинет | Современная защита", "Жеке кабинет | Современная защита") }; }
 
 export default async function AccountLayout({ children }: { children: React.ReactNode }) {
   const tr = await getUiText();

@@ -9,7 +9,9 @@ import { createClient } from "../../lib/supabase/server";
 import ClientCaseOverview from "./cases/[id]/CaseOverview";
 import { signOutAction } from "./actions";
 
-export const metadata: Metadata = { title: "Личный кабинет | Современная защита" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: clientText(await getClientLanguage(), "Личный кабинет | Современная защита", "Жеке кабинет | Современная защита") };
+}
 
 export default async function AccountPage() {
   const supabase = await createClient();

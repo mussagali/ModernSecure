@@ -1,3 +1,4 @@
+import { clientNotificationTitle } from "../../../../lib/client-notification";
 import Link from "next/link";
 import { getUiText } from "../../../../lib/client-language-server";
 import { ClientPaymentSummary } from "../../../../components/ClientPaymentSummary";
@@ -29,7 +30,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
     supabase.rpc("case_unread_message_count", { p_case_id: id }),
     supabase.from("case_assignments").select("staff_user_id").eq("case_id", id).is("revoked_at", null),
     supabase.from("contracts").select("id, signed_on").eq("case_id", id).order("version_no", { ascending: false }).limit(1),
-    home ? Promise.resolve({ data: [], error: null }) : supabase.from("notifications").select("id, title, created_at").eq("case_id", id).eq("recipient_user_id", userId).is("read_at", null).order("created_at", { ascending: false }).limit(5),
+    home ? Promise.resolve({ data: [], error: null }) : supabase.from("notifications").select("id, kind, title, created_at").eq("case_id", id).eq("recipient_user_id", userId).is("read_at", null).order("created_at", { ascending: false }).limit(5),
     supabase.from("service_template_versions").select("service_id").eq("id", item.service_version_id).maybeSingle(),
     home && item.status === "open" ? Promise.all([
       supabase.from("payment_schedule").select("id, contract_id, due_on, amount_kzt, cancelled_at").eq("case_id", id).order("due_on").order("id"),
@@ -77,7 +78,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
     return <div className="client-portal-stack">
       {action && <Link className="client-needed" href={linkedDocument(action.href)}>
         <span className="client-round"><Icon name={action.kind === "document" ? "Upload" : "ListChecks"} /></span>
-        <span><small>{t("Нужно от вас", "Сізден қажет")}</small><strong>{action.kind === "document" && action.title === tr("Справка с места работы") && action.detail === tr("Загрузить документ") ? t("Загрузите справку с места работы", "Жұмыс орнынан анықтаманы жүктеңіз") : label(action.title)}</strong></span><NavIcon name="chevron" size={18} />
+        <span><small>{t("Нужно от вас", "Сізден қажет")}</small><strong>{action.kind === "document" && action.title === "Справка с места работы" && action.detail === "Загрузить документ" ? t("Загрузите справку с места работы", "Жұмыс орнынан анықтаманы жүктеңіз") : label(action.title)}</strong></span><NavIcon name="chevron" size={18} />
       </Link>}
       <section className="client-surface client-case-preview">
         <div className="client-split"><span className="client-subtle">{serviceName}</span>{currentIndex >= 0 && <span className="client-tag">{t(`Этап ${currentIndex + 1} из ${stages.length}`, `Кезең ${currentIndex + 1}/${stages.length}`)}</span>}</div>
@@ -89,7 +90,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
       {payment && payment.count > 0 && <ClientPaymentSummary language={language} schedule={payment} details={financial?.[3].data?.payment_details} scheduleHref={`${root}/payments${scheduleQuery}#payment-schedule`} suspended={!active} />}
       {message && <Link className="client-surface client-message-preview" href={`${root}/messages`}>
         <span className="client-round">{author?.trim().slice(0, 1).toLocaleUpperCase(language) || <Icon name="MessageCircle" />}</span>
-        <span><strong>{author || t("Чат по делу", "Іс бойынша чат")}</strong><small>{message.body === tr("Вложение") ? t("Вложение", "Тіркеме") : message.body}</small></span>
+        <span><strong>{author || t("Чат по делу", "Іс бойынша чат")}</strong><small>{message.body === "Вложение" ? t("Вложение", "Тіркеме") : message.body}</small></span>
         <span><small>{clientDate(message.created_at, language, { hour: "2-digit", minute: "2-digit" })}</small>{unread > 0 && <b className="client-unread" aria-label={t(`Непрочитанных: ${unread}`, `Оқылмағаны: ${unread}`)}>{unread > 99 ? "99+" : unread}</b>}</span>
       </Link>}
     </div>;
@@ -153,7 +154,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
       <Link className="client-inline-link" href={`${root}/documents`}>{t("Все документы", "Барлық құжаттар")}</Link>
     </section>
     {actions.some((entry) => entry.kind === "task") && <section className="client-surface"><h2>{t("Задачи", "Тапсырмалар")}</h2><ul className="case-simple-list">{actions.filter((entry) => entry.kind === "task").slice(0, 5).map((entry) => <li key={entry.href}><Link href={entry.href}>{label(entry.title)}</Link>{entry.dueAt && <small>{date(entry.dueAt)}</small>}</li>)}</ul></section>}
-    {!!noticesResult.data?.length && <section className="client-surface"><h2>{t("Новые события", "Жаңа оқиғалар")}</h2><ul className="case-simple-list">{noticesResult.data.map((notice) => <li key={notice.id}><form action={openClientNotification} className="notification-open-form"><input type="hidden" name="notificationId" value={notice.id} /><button type="submit">{notice.title}</button></form><small>{date(notice.created_at)}</small></li>)}</ul><form action={markClientNotificationsRead} className="case-quiet-form"><input type="hidden" name="caseId" value={id} /><button type="submit">{t("Отметить события прочитанными", "Оқиғаларды оқылды деп белгілеу")}</button></form></section>}
+    {!!noticesResult.data?.length && <section className="client-surface"><h2>{t("Новые события", "Жаңа оқиғалар")}</h2><ul className="case-simple-list">{noticesResult.data.map((notice) => <li key={notice.id}><form action={openClientNotification} className="notification-open-form"><input type="hidden" name="notificationId" value={notice.id} /><button type="submit">{clientNotificationTitle(language, notice)}</button></form><small>{date(notice.created_at)}</small></li>)}</ul><form action={markClientNotificationsRead} className="case-quiet-form"><input type="hidden" name="caseId" value={id} /><button type="submit">{t("Отметить события прочитанными", "Оқиғаларды оқылды деп белгілеу")}</button></form></section>}
     <div className="client-portal-links"><Link href={`${root}/tasks`}>{t("Все задачи", "Барлық тапсырмалар")}</Link><Link href={`${root}/payments`}>{item.status === "open" ? t("Договор и оплаты", "Шарт және төлемдер") : t("Открыть договор и историю оплат", "Шарт пен төлем тарихын ашу")}</Link><Link href="/account/select-case">{t("Все мои дела", "Барлық істерім")}</Link></div>
   </div>;
 }

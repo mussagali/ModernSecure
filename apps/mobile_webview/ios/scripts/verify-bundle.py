@@ -22,6 +22,12 @@ if set(ipad_orientations) != {
     "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight",
 }:
     raise SystemExit("Compiled bundle must support all four iPad multitasking orientations")
+if set(info.get("CFBundleLocalizations", [])) != {"ru", "kk"}:
+    raise SystemExit("Compiled bundle must declare Russian and Kazakh")
+for language in ("ru", "kk"):
+    for table in ("Localizable.strings", "InfoPlist.strings"):
+        if not (app / f"{language}.lproj" / table).is_file():
+            raise SystemExit(f"Missing compiled localization: {language}/{table}")
 manifest = plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes())
 if manifest.get("NSPrivacyTracking") is not False:
     raise SystemExit("Compiled privacy manifest has an unexpected tracking declaration")

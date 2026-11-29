@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { AccountHeader } from "../../../../components/AccountHeader";
 import { getUiText } from "../../../../lib/client-language-server";
 import Link from "next/link";
@@ -5,6 +6,8 @@ import { CaseTabs } from "../../../../components/CaseTabs";
 import { requireClientCase } from "../../../../lib/client-case";
 import { clientLabel, clientText } from "../../../../lib/client-language";
 import { getClientLanguage } from "../../../../lib/client-language-server";
+
+export async function generateMetadata(): Promise<Metadata> { return { title: clientText(await getClientLanguage(), "Дело | Современная защита", "Іс | Современная защита") }; }
 
 export default async function ClientCaseLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const tr = await getUiText();
