@@ -38,3 +38,6 @@
   .product-ui .reference-legal h1 { font-size:22px; }
   .reference-legal .legal-body { line-height:1.75; }
 }
+
+.legal-language { display:flex; justify-content:flex-end; margin-bottom:12px; }
+.legal-language button { min-width:64px; min-height:44px; }

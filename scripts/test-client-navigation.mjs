@@ -32,6 +32,7 @@ function load(filename) {
   const source = ts.transpileModule(readFileSync(absolute, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
   const require = name => {
     if (name === 'next/link') return { default: ({ children, ...props }) => React.createElement('a', props, children) };
+    if (name.endsWith('/client-language-server')) return { getClientLanguage: async () => 'ru', getUiText: async () => text => text };
     if (name === 'next/image') return { default: () => null };
     if (name === 'next/navigation') return { usePathname: () => pathname, useSearchParams: () => search, redirect: href => { throw new Error(`REDIRECT:${href}`); } };
     if (name.endsWith('/supabase/server')) return { createClient: async () => fakeDb };
@@ -68,6 +69,24 @@ pathname += '/messages';
 assert.deepEqual(activeLabels({ caseId }), ['Чат с юристом', 'Чат']);
 pathname = '/account';
 assert.deepEqual(activeLabels({}), ['Главная', 'Главная']);
+
+// Streaming a loading state must not temporarily restore the old case/header layout.
+const Skeleton = load('components/WorkspaceSkeleton.tsx').WorkspaceSkeleton;
+for (const [route, portal, chat] of [
+  ['/account', true, false],
+  [`/account/cases/${caseId}`, true, false],
+  [`/account/cases/${caseId}/payments`, true, false],
+  [`/account/cases/${caseId}/messages`, false, true],
+  [`/account/cases/${caseId}/documents`, false, false],
+  ['/account/profile', false, false],
+]) {
+  pathname = route;
+  for (const children of [React.createElement(Skeleton), React.createElement('div', null, 'Loaded content')]) {
+    const html = renderToStaticMarkup(React.createElement(Shell, { language: 'ru', caseId }, children));
+    assert.match(html, new RegExp(`data-portal="${portal}" data-chat="${chat}"`), route);
+  }
+}
+pathname = '/account';
 
 const Page = load('app/account/select-case/page.tsx').default;
 const render = async params => renderToStaticMarkup(await Page({ searchParams: Promise.resolve(params) }));

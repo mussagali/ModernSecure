@@ -1,6 +1,6 @@
 export type ClientLanguage = "ru" | "kk";
 
-export const clientLanguageCookie = "client_language";
+export const clientLanguageCookie = "ui_language";
 
 export function clientLanguage(value: unknown): ClientLanguage {
   return value === "kk" ? "kk" : "ru";

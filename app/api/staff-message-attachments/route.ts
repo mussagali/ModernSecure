@@ -1,3 +1,4 @@
+import { trustedRequestOrigin } from "../../../lib/request-origin";
 import { checkDocumentFile, storageAdmin } from "../../../lib/document-files";
 import { staffMessageFileId } from "../../../lib/staff-message-upload";
 import { createClient } from "../../../lib/supabase/server";
@@ -16,8 +17,9 @@ function failure(error: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  const requestOrigin = trustedRequestOrigin(request, process.env.APP_ORIGIN, process.env.NODE_ENV);
   if (!staffWorkspaceEnabled) return new Response("Not found", { status: 404 });
-  if (!process.env.APP_ORIGIN || request.headers.get("origin") !== process.env.APP_ORIGIN) {
+  if (!requestOrigin) {
     return failure("Недопустимый адрес страницы. Откройте основной адрес сайта.", 403);
   }
   const supabase = await createClient();

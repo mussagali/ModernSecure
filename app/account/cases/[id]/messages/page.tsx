@@ -1,4 +1,5 @@
 import CaseConversation from "../../../../../components/CaseConversation";
+import { getUiText } from "../../../../../lib/client-language-server";
 import { loadInitialCaseMessages } from "../../../../../lib/case-message-history";
 import { requireClientCase } from "../../../../../lib/client-case";
 import { clientText } from "../../../../../lib/client-language";
@@ -15,6 +16,8 @@ const errors: Record<string, string> = {
 };
 
 export default async function ClientMessages({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; error?: string }> }) {
+  const tr = await getUiText();
+
   const { id } = await params;
   const { supabase, userId, item } = await requireClientCase(id);
   const query = await searchParams;
@@ -51,7 +54,7 @@ export default async function ClientMessages({ params, searchParams }: { params:
     ? await supabase.from("message_reads").select("message_id")
       .eq("reader_user_id", userId).in("message_id", messages.map((message) => message.id))
     : { data: [], error: null };
-  if (readsError || authorsResult.error) throw new Error("Не удалось загрузить переписку");
+  if (readsError || authorsResult.error) throw new Error(tr("Не удалось загрузить переписку"));
   const senderNames = Object.fromEntries((authorsResult.data ?? []).map((author: { user_id: string; display_name: string }) => [author.user_id, author.display_name]));
   const readIds = new Set((reads ?? []).map((read) => read.message_id));
   const unread = messages.filter((message) => message.sender_user_id !== userId && !readIds.has(message.id)).length;
@@ -59,7 +62,7 @@ export default async function ClientMessages({ params, searchParams }: { params:
     <CaseConversation key={id} caseId={id} caseNumber={item.case_number} caseTitle={item.title} backHref={`/account/cases/${id}`} contactName={lawyers[0] || t("Команда юристов", "Заңгерлер тобы")}
       contactSubtitle={lawyers[0] ? t("Юрист по вашему делу", "Сіздің ісіңіз бойынша заңгер") : undefined}
       phone={phone && /^\+?\d{7,15}$/.test(phone) ? phone : undefined} language={language} milestones={milestones}
-      documentAction={request ? { href: `/account/cases/${id}/documents?request=${request.id}#request-${request.id}`, label: request.title === "Справка с места работы" ? t("Отправить справку", "Анықтаманы жіберу") : t("Загрузить документ", "Құжатты жүктеу") } : undefined}
+      documentAction={request ? { href: `/account/cases/${id}/documents?request=${request.id}#request-${request.id}`, label: request.title === tr("Справка с места работы") ? t("Отправить справку", "Анықтаманы жіберу") : t("Загрузить документ", "Құжатты жүктеу") } : undefined}
       quickQuestion={/суд|банкрот|сот/i.test(item.title) ? t("Когда заседание?", "Отырыс қашан?") : t("Как продвигается дело?", "Іс қалай жүріп жатыр?")}
       viewer="client" userId={userId} messages={messages} olderCursor={olderCursor} senderNames={senderNames} businessHours={contactResult.data?.business_hours ?? null} responseExpectation={contactResult.data?.response_expectation ?? null} canSend={active} unread={unread} initialNotice={query.sent ? t("Сообщение отправлено", "Хабарлама жіберілді") : undefined} initialError={query.error ? language === "ru" ? errors[query.error] ?? errors.send : "Хабарламаны жіберу мүмкін болмады. Қайталап көріңіз." : undefined}
       readControl={unread > 0 ? <form action={markClientMessagesRead}><input type="hidden" name="caseId" value={id} /><button type="submit">{t("Отметить все прочитанными", "Барлығын оқылды деп белгілеу")}</button></form> : undefined} />

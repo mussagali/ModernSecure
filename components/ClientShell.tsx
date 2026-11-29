@@ -1,6 +1,8 @@
 "use client";
+import { useUiText } from "./UiLanguage";
 
 import Link from "next/link";
+import { useChatViewport } from "./useChatViewport";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useNavigationDrawer } from "./useNavigationDrawer";
@@ -12,8 +14,13 @@ import { ClientLanguageToggle } from "./ClientLanguageToggle";
 
 type Entry = [string, string, ReferenceIconName];
 export function ClientShell({ children, caseId, unreadCount = 0, unreadMessages = 0, language }: { children: React.ReactNode; caseId?: string; unreadCount?: number; unreadMessages?: number; language: ClientLanguage }) {
+  const tr = useUiText();
+
   const path = usePathname();
   // The authenticated parent layout is dynamic; query changes must also update navigation.
+  const portalPage = path === "/account" || /^\/account\/cases\/[^/]+(?:\/payments)?$/.test(path);
+  const chatPage = /\/cases\/[^/]+\/messages$/.test(path);
+  const viewportRef = useChatViewport(chatPage);
   const section = useSearchParams().get("section");
   const { menuOpen, setMenuOpen, toggleRef, sidebarRef } = useNavigationDrawer();
   const currentId = path.match(/^\/account\/cases\/([^/]+)/)?.[1] ?? caseId;
@@ -30,7 +37,7 @@ export function ClientShell({ children, caseId, unreadCount = 0, unreadMessages 
     [["/account/help", t("Ответы на вопросы", "Сұрақтарға жауаптар"), "BadgeHelp"], ["/account/contacts", t("Контакты", "Байланыс"), "Contact"]],
     [["/account/profile", t("Настройки", "Баптаулар"), "Settings"], ["/account/notifications", t("Уведомления", "Хабарландырулар"), "Bell"]],
   ];
-  return <div className="client-app sovz" lang={language}>
+  return <div ref={viewportRef} className="client-app sovz" lang={language} data-portal={portalPage} data-chat={chatPage}>
     <a className="skip-link" href="#client-content">{t("К содержимому", "Мазмұнға өту")}</a>
     <button ref={toggleRef} aria-controls="workspace-navigation" className="sovz-menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? t("Закрыть меню", "Мәзірді жабу") : t("Открыть меню", "Мәзірді ашу")} aria-expanded={menuOpen}>{menuOpen ? <Icon name="X" /> : <Icon name="Menu" />}</button>
     {menuOpen && <button tabIndex={-1} className="sovz-menu-backdrop" aria-label={t("Закрыть меню", "Мәзірді жабу")} onClick={() => setMenuOpen(false)} />}
@@ -41,7 +48,7 @@ export function ClientShell({ children, caseId, unreadCount = 0, unreadMessages 
     </aside>
     <div className="sovz-workspace">
       <div className="sovz-columns"><div id="client-content" className="sovz-main">{children}</div></div>
-      <footer className="sovz-footer"><Link href="/privacy">Политика конфиденциальности</Link><Link href="/consent?view=1">Согласие на обработку персональных данных</Link><Link href="/terms">Пользовательское соглашение</Link></footer>
+      <footer className="sovz-footer"><Link href="/privacy">{tr("Политика конфиденциальности")}</Link><Link href="/consent?view=1">{tr("Согласие на обработку персональных данных")}</Link><Link href="/terms">{tr("Пользовательское соглашение")}</Link></footer>
     </div>
     <nav className="client-mobile-nav" aria-label={t("Основные разделы", "Негізгі бөлімдер")}>{mobile.map(([href, label, icon], index) => {
       const active = index === 1

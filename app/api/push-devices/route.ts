@@ -1,9 +1,11 @@
+import { trustedRequestOrigin } from "../../../lib/request-origin";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "../../../lib/supabase/server";
 import { uuidPattern } from "../../../lib/uuid";
 
 export async function POST(request: NextRequest) {
-  if (!process.env.APP_ORIGIN || request.headers.get("origin") !== process.env.APP_ORIGIN) return new NextResponse(null, { status: 403 });
+  const requestOrigin = trustedRequestOrigin(request, process.env.APP_ORIGIN, process.env.NODE_ENV);
+  if (!requestOrigin) return new NextResponse(null, { status: 403 });
   if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) return new NextResponse(null, { status: 503 });
   if (!request.headers.get("content-type")?.startsWith("application/json")) return new NextResponse(null, { status: 415 });
   const supabase = await createClient();

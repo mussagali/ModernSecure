@@ -1,0 +1,131 @@
+/* Shared workspace language from the RU/KZ mobile references.
+   Loaded with the root layout, before any streamed route content. */
+html:has(.sovz) { font-size: 16px; }
+.product-ui .sovz {
+  --canvas: #f2f3f5; --surface: #fff; --surface-soft: #f7f7fa;
+  --ink: #161923; --muted: #555e71; --line: #e6e7ec; --line-strong: #c7cad5;
+  --accent: #3d3ba5; --accent-ink: #3d3ba5; --accent-soft: #e9e8f6;
+  --radius: 18px; --control-radius: 12px;
+  --rail: #f2f3f5; --rail-active-ink: #3d3ba5; --rail-hover: #e9e8f6;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink); background: var(--canvas); line-height: 1.5;
+}
+.product-ui .sovz :is(h1,h2,h3,h4,p,label,button,a,input,select,textarea,small,summary,th,td) { font-family: inherit; }
+.product-ui .sovz :is(input,textarea)::placeholder { color: var(--muted); }
+.product-ui .sovz :is(h1,h2,h3) { color: var(--ink); font-weight: 700; letter-spacing: -.025em; }
+.product-ui .sovz h1:not(:where(.case-conversation-screen *, .staff-chat-root *)) { font-size: clamp(1.5rem, 3vw, 1.875rem); line-height: 1.2; }
+.product-ui .sovz :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.product-ui .sovz ::selection { color: #fff; background: var(--accent); }
+.product-ui .sovz :is(.sovz-main,.staff-page,.account-content,.account-detail,.staff-panel,.staff-form) { min-width: 0; }
+.product-ui .sovz :is(.sovz-panel,.staff-panel,.staff-list-section,.staff-next-step,.case-workspace) { border-radius: 18px; border-color: var(--line); box-shadow: none; }
+.product-ui .sovz .sovz-sidebar { background: var(--canvas); }
+.product-ui .sovz .sovz-sidebar a[aria-current=page] { color: var(--accent); background: var(--accent-soft); border-radius: 12px; }
+.product-ui .sovz .sovz-brand { color: var(--ink); }
+.product-ui .staff-reference :is(.primary-action,.staff-primary-link,.lawyer-primary,.sovz-transfer) {
+  min-height: 44px; border: 0; border-radius: 12px; background: var(--accent); color: #fff;
+}
+.product-ui .staff-reference :is(.primary-action,.staff-primary-link,.lawyer-primary,.sovz-transfer):hover { background: #302e89; color: #fff; }
+.product-ui .staff-reference :is(.staff-secondary-link,.secondary-action,.sovz-button-outline,.quiet-button,.staff-text-button) { color: var(--accent); border-radius: 12px; }
+.product-ui .staff-reference :is(.workspace-tabs,.staff-case-nav,.staff-filter-tabs) a { border-radius: 12px; }
+.product-ui .staff-reference :is(.workspace-tabs,.staff-case-nav) a[aria-current=page],
+.product-ui .staff-reference .staff-filter-tabs a.is-active { border-color: transparent; color: var(--accent); background: var(--accent-soft); }
+.product-ui .staff-reference .staff-reference-overview { display: grid; gap: 16px; }
+.product-ui .staff-reference .staff-reference-overview > * { margin-block: 0; }
+.product-ui .staff-reference .staff-today { gap: 16px; align-items: start; }
+.product-ui .staff-reference .staff-today h2 { font-size: 1.125rem; }
+.product-ui .staff-reference .staff-today section { padding: 20px; }
+.product-ui .staff-reference .staff-today-heading { flex-wrap: wrap; }
+.product-ui .staff-reference .staff-page:not(:has(> .staff-reference-overview, > .lawyer-dashboard, .case-conversation-screen, .staff-chat-root)) { border-radius: 18px; border: 0; }
+/* The skeleton must not acquire the old white page frame before the dashboard arrives. */
+.product-ui .staff-reference[data-overview=true] .staff-page { background: transparent; padding: 0; border: 0; min-height: 0; }
+.product-ui .staff-reference :is(.staff-overview-grid,.lawyer-dashboard-grid) { gap: 16px; }
+.product-ui .staff-reference .lawyer-metrics > a { border-radius: 18px; background: #fff; border-color: var(--line); }
+.product-ui .staff-reference .staff-today-payment-grid { gap: 12px; }
+.product-ui .staff-reference .staff-today-payment-grid > div { padding: 16px; }
+.product-ui .staff-reference .staff-today-payment-grid strong { font-size: clamp(1.125rem, 1.8vw, 1.625rem); }
+@media(min-width: 1100px) {
+  .product-ui .staff-reference .staff-today[data-admin=true] { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); }
+  .product-ui .staff-reference .staff-today > header { grid-column: 1 / -1; }
+}
+/* Stable route flags also apply to streamed loading/error states. */
+.product-ui .client-app[data-portal=true] .account-detail > .client-case-heading { display: none; }
+.product-ui .client-app[data-portal=true] .sovz-footer { display: none; }
+.product-ui .client-app[data-chat=true] .sovz-footer { display: none; }
+.product-ui .client-app[data-chat=true] :is(.client-header,.client-case-heading) { display: none; }
+.product-ui .client-app[data-chat=true] .sovz-workspace { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
+.product-ui .client-app[data-chat=true] :is(.sovz-columns,.sovz-main,.account-page,.account-detail) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.product-ui .client-app[data-chat=true] .workspace-skeleton { overflow: hidden; }
+.product-ui .sovz :is(.case-conversation-screen,.staff-chat-root) { border-radius: 18px; border-color: var(--line); }
+.product-ui .sovz :is(.case-conversation-screen,.staff-chat-root) textarea { font: 400 16px/24px system-ui, sans-serif; text-align: start; text-indent: 0; letter-spacing: normal; }
+/* Conversation shell geometry is stable even while its messages are streaming. */
+.product-ui .staff-reference[data-chat=true] .sovz-workspace { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
+.product-ui .staff-reference[data-chat=true] .sovz-columns { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.product-ui .staff-reference[data-chat=true] .staff-page { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; border: 0; background: transparent; }
+.product-ui .staff-reference[data-chat=true] .sovz-footer { display: none; }
+.product-ui .sovz[data-chat=true] .workspace-skeleton { min-height: 0; overflow: hidden; }
+@media(max-width: 700px) {
+  .product-ui .sovz .sovz-workspace { padding-inline: 14px; }
+  .product-ui .client-app[data-portal=true] .sovz-workspace { padding: max(14px,env(safe-area-inset-top,0px)) 14px calc(var(--portal-nav) + 14px); }
+  .product-ui .client-app:is([data-portal=true],[data-chat=true]) > .sovz-menu-toggle:not([aria-expanded=true]) { display: none; }
+  .product-ui .client-app[data-portal=true] .client-header { display: none; }
+  .product-ui .client-app[data-portal=true] .account-page .account-detail { width: 100%; margin: 0; padding: 0; }
+  .product-ui .client-app:is([data-portal=true],[data-chat=true]) .account-detail > .case-nav,
+  .product-ui .client-app:is([data-portal=true],[data-chat=true]) .account-detail > .account-case-topline:not(:has(.account-case-switcher)),
+  .product-ui .client-app:is([data-portal=true],[data-chat=true]) .account-case-topline > .account-back { display: none; }
+  .product-ui .client-app:is([data-portal=true],[data-chat=true]) .account-case-topline { justify-content: flex-end; margin: 0 0 6px; }
+  .product-ui .sovz .sovz-menu-toggle { width: 44px; height: 44px; border-radius: 12px; }
+  .product-ui .staff-reference.sovz .sovz-workspace { padding-top: max(12px,env(safe-area-inset-top,0px)); }
+  .product-ui .staff-reference.sovz .sovz-topbar { padding: 0; min-height: 44px; margin-bottom: 12px; gap: 8px; padding-left: 48px; }
+  .product-ui .sovz :is(.sovz-panel,.staff-panel,.staff-list-section,.case-workspace) { padding: 18px; }
+  .product-ui .staff-reference .staff-page:not(:has(> .staff-reference-overview, > .lawyer-dashboard, .case-conversation-screen, .staff-chat-root)) { padding: 18px; }
+  .product-ui .staff-reference[data-overview=true] .staff-page { padding: 0; }
+  .product-ui .staff-reference .staff-today section { padding: 18px; }
+  .product-ui .staff-reference .staff-today-payment-grid > div { padding: 12px; }
+  .product-ui .sovz :is(.staff-page-heading,.staff-panel-head,.staff-section-heading) { flex-wrap: wrap; gap: 10px; }
+  .product-ui .sovz :is(.staff-page-heading,.staff-panel-head,.staff-section-heading) > * { min-width: 0; }
+  .product-ui .sovz :is(.staff-page-heading,.staff-panel-head,.staff-section-heading) :is(h1,h2,p) { overflow-wrap: anywhere; }
+  .product-ui .sovz .sovz-footer { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .product-ui .sovz .sovz-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+  .product-ui .client-app .client-split { flex-wrap: wrap; gap: 6px 10px; }
+  .product-ui .client-app .client-pay-amount > div { margin-left: auto; }
+  .product-ui .client-app .client-lawyer { grid-template-columns: auto minmax(0,1fr) auto; }
+  .product-ui .client-app .client-lawyer > a:last-child:nth-child(4) { grid-column: 2 / -1; justify-self: end; }
+  .product-ui .client-app .client-header-actions { gap: 6px; }
+  .product-ui .client-app .client-portal-header { gap: 8px; }
+  .product-ui .client-app .client-portal-header > :first-child { min-width: 0; }
+  .product-ui .sovz[data-chat=true] .sovz-workspace { height: var(--chat-viewport-height,100dvh); min-height: 0; }
+  .product-ui .client-app[data-chat=true] .sovz-workspace { padding: env(safe-area-inset-top,0px) 0 var(--portal-nav); }
+  .product-ui .sovz[data-chat=true] :is(.case-conversation-screen,.staff-chat-root) { border-radius: 0; }
+  .product-ui .sovz[data-keyboard=true] { position: fixed; top: var(--chat-viewport-top,0px); inset-inline: 0; }
+  .product-ui .sovz[data-keyboard=true] .sovz-workspace { padding-bottom: 0; }
+  .product-ui .sovz[data-keyboard=true] :is(.client-mobile-nav,.staff-mobile-nav) { display: none; }
+}
+@media(max-width: 380px) {
+  .product-ui .client-app .client-surface { padding: 16px; }
+  .product-ui .client-app .client-portal-header h1 { font-size: 1.5rem; }
+  .product-ui .staff-reference .staff-today-payment-grid { grid-template-columns: minmax(0,1fr); }
+}
+
+.product-ui .staff-reference .staff-overview-totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 12px; }
+.product-ui .staff-reference .staff-overview-totals a { display: flex; align-items: center; gap: 12px; padding: 18px; min-width: 0; background: #fff; border-radius: 18px; text-decoration: none; color: var(--ink); }
+.product-ui .staff-reference .staff-overview-totals a:hover { background: var(--accent-soft); }
+.product-ui .staff-reference .staff-overview-totals svg { flex: none; color: var(--accent); }
+.product-ui .staff-reference .staff-overview-totals span { flex: 1; min-width: 0; font-weight: 650; }
+.product-ui .staff-reference .staff-overview-totals small { display: block; margin-top: 2px; font-size: .8125rem; font-weight: 400; color: var(--muted); }
+.product-ui .staff-reference .staff-overview-totals strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
+/* Composer chrome must win over shared form controls, including streamed case CSS. */
+.product-ui .sovz .case-conversation-screen :is(header h1,header h2) { font-size: 16px; line-height: 1.4; letter-spacing: normal; }
+
+/* Flex columns inherit align-items:start from the page grid unless reset.
+   Stretch the conversation across the workspace on desktop and during loading. */
+.product-ui .sovz[data-chat=true] .sovz-columns { align-items: stretch; }
+.product-ui .sovz[data-chat=true] :is(.sovz-main,.account-page,.account-detail,.staff-page) { width: 100%; max-width: none; }
+.product-ui .client-app[data-chat=true] .account-detail > .case-nav { width: 100%; }
+.product-ui .client-app[data-chat=true] .account-detail > .case-nav a[aria-current=page] { background: var(--accent-soft); color: var(--accent); border-radius: 10px; border-color: transparent; }
+
+/* The open drawer covers bottom navigation and keeps its footer reachable. */
+@media (max-width:700px) {
+  .product-ui .sovz .sovz-sidebar.is-open { z-index:44; overscroll-behavior:contain; padding-bottom:max(24px,env(safe-area-inset-bottom,0px)); }
+  .product-ui .sovz .sovz-menu-backdrop { z-index:43; }
+  .product-ui .sovz .sovz-menu-toggle[aria-expanded=true] { position:fixed; }
+}

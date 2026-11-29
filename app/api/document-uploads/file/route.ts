@@ -1,3 +1,4 @@
+import { trustedRequestOrigin } from "../../../../lib/request-origin";
 import { checkDocumentFile, MAX_DOCUMENT_BYTES, storageAdmin } from "../../../../lib/document-files";
 import { readBoundedFormData, UploadInputError } from "../../../../lib/upload-request";
 import { createClient } from "../../../../lib/supabase/server";
@@ -13,7 +14,8 @@ type AuthorizedFile = {
 };
 
 export async function POST(request: Request) {
-  if (!process.env.APP_ORIGIN || request.headers.get("origin") !== process.env.APP_ORIGIN) {
+  const requestOrigin = trustedRequestOrigin(request, process.env.APP_ORIGIN, process.env.NODE_ENV);
+  if (!requestOrigin) {
     return new Response("Invalid origin", { status: 403 });
   }
   const supabase = await createClient();

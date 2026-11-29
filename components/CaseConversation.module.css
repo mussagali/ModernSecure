@@ -4,7 +4,7 @@
 .backButton:hover { color: var(--accent-ink); background: var(--accent-soft); }
 .backButton svg { width: 22px; height: 22px; }
 .avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius:50%; color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
-.headerText { display: grid; gap: 3px; min-width: 0; }
+.headerText { flex: 1; display: grid; gap: 3px; min-width: 0; }
 .headerText h1 { margin: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .headerText span { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .headerRight { display: flex; align-items: center; gap: 12px; margin-left: auto; }
@@ -64,7 +64,7 @@
 .attachButton { background: transparent; color: var(--muted); }
 .attachButton:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-ink); }
 .attachButton svg, .sendButton svg { width: 22px; height: 22px; }
-.composeRow textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 160px; padding: 10px 4px; border: 0; border-radius:10px; font-size: 16px; line-height: 1.5; background: transparent; resize: vertical; }
+.composeRow textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 160px; box-sizing: border-box; padding: 12px 8px; margin: 0; border: 0; border-radius:14px; font-family: inherit; font-size: 16px; line-height: 24px; background: transparent; resize: none; overflow-wrap: anywhere; }
 .composeRow textarea:focus-visible { outline-offset: 1px; outline-width: 2px; }
 .composeHint { display: flex; justify-content: space-between; gap: 12px; padding: 0 16px 10px; color: var(--muted); font-size: 12px; }
 .composeHint span:last-child { white-space: nowrap; }
@@ -78,8 +78,8 @@
 .phone { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; color: var(--ink); background: var(--canvas); }
 .milestone { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 6px; justify-self: center; margin-bottom: 10px; padding: 6px 10px; border-radius: 9px; color: #176842; background: #e4f3e9; font-size: .8125rem; font-weight: 650; }
 .milestone svg { flex: none; }
-.quickActions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 0; }
-.quickActions > :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; padding: 5px 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 99px; font: inherit; font-size: .8125rem; font-weight: 650; text-decoration: none; }
+.quickActions { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; gap: 6px; padding: 6px 8px 0; }
+.quickActions > :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; padding: 5px 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 99px; font: inherit; font-size: .8125rem; font-weight: 650; text-decoration: none; flex: none; white-space: nowrap; }
 .quickActions > :is(a,button):hover { color: var(--accent-ink); background: var(--accent-soft); }
 .chat[data-viewer=client] .bubble.own { color: white; background: var(--portal-accent, #3d3ba5); }
 .chat[data-viewer=client] .bubble.own time { color: #f0effc; }
@@ -110,6 +110,6 @@
   .chat[data-viewer=client] .timeline { background: var(--portal-canvas, #f2f3f5); }
   .chat[data-viewer=client] .messageStack { justify-content: flex-start; }
   .chat[data-viewer=client] .composer { border: 0; background: #fff; }
-  .chat[data-viewer=client] .composeRow textarea { border-radius: 99px; padding-inline: 12px; background: var(--portal-canvas, #f2f3f5); }
+  .chat[data-viewer=client] .composeRow textarea { border-radius: 14px; padding-inline: 12px; background: var(--portal-canvas, #f2f3f5); }
   .chat[data-viewer=client] .composeHint { display: none; }
 }

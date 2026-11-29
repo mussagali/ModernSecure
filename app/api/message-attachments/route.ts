@@ -1,3 +1,4 @@
+import { trustedRequestOrigin } from "../../../lib/request-origin";
 import { randomUUID } from "node:crypto";
 import { checkDocumentFile, storageAdmin } from "../../../lib/document-files";
 import { readBoundedFormData, UploadInputError } from "../../../lib/upload-request";
@@ -17,28 +18,29 @@ const errorText: Record<string, string> = {
   send: "Не удалось отправить сообщение. Повторите попытку.",
 };
 
-function destination(caseId: string, view: string, result: string) {
+function destination(requestOrigin: string, caseId: string, view: string, result: string) {
   const base = view === "staff" ? "staff" : "account";
   const path = base === "staff" ? `/staff/cases/${caseId}/messages` : `/account/cases/${caseId}/messages`;
-  return new URL(`${path}?${result}`, process.env.APP_ORIGIN!);
+  return new URL(`${path}?${result}`, requestOrigin);
 }
 
 export async function POST(request: Request) {
+  const requestOrigin = trustedRequestOrigin(request, process.env.APP_ORIGIN, process.env.NODE_ENV);
   const wantsJson = request.headers.get("accept")?.includes("application/json") ?? false;
   function failure(message: string, status: number) {
     return wantsJson ? Response.json({ ok: false, error: message }, { status }) : new Response(message, { status });
   }
   function result(caseId: string, view: string, code: string, status = 400) {
     if (wantsJson) return Response.json(code === "sent=1" ? { ok: true } : { ok: false, error: errorText[code.replace("error=", "")] ?? errorText.send }, { status: code === "sent=1" ? 200 : status });
-    return Response.redirect(destination(caseId, view, code), 303);
+    return Response.redirect(destination(requestOrigin!, caseId, view, code), 303);
   }
-  if (!process.env.APP_ORIGIN || request.headers.get("origin") !== process.env.APP_ORIGIN) {
+  if (!requestOrigin) {
     return failure("Недопустимый адрес страницы. Откройте сайт через основной адрес.", 403);
   }
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   const userId = auth?.claims?.sub;
-  if (!userId) return wantsJson ? failure("Сессия закончилась. Войдите снова.", 401) : Response.redirect(new URL("/login", process.env.APP_ORIGIN), 303);
+  if (!userId) return wantsJson ? failure("Сессия закончилась. Войдите снова.", 401) : Response.redirect(new URL("/login", requestOrigin), 303);
   const admin = storageAdmin();
   if (!admin) return failure("Хранилище файлов сейчас недоступно.", 503);
   const storage = admin;

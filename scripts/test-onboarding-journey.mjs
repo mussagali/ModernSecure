@@ -112,6 +112,7 @@ function fixtureClient() {
 const moduleCache = new Map();
 const React = require('react');
 const mocks = {
+  [path.join(root, "lib/client-language-server.ts")]: { getClientLanguage: async () => "ru", getUiText: async () => text => text },
   'next/cache': { revalidatePath: () => {} },
   'next/form': { __esModule: true, default: props => React.createElement('form', props) },
   'next/navigation': { redirect: destination => { throw new Redirect(destination); }, notFound: () => { throw new Error('Not found'); } },

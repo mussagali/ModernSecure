@@ -1,4 +1,5 @@
 "use client";
+import { useUiText } from "./UiLanguage";
 
 import { uploadForm } from "../lib/direct-upload";
 
@@ -26,15 +27,15 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function checkedFile(file: File) {
+function checkedFile(file: File, language: ClientLanguage) {
   const name = file.name.normalize("NFC").trim();
   const extension = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
   const mime = MIME_BY_EXTENSION[extension];
   if (!name || name.length > 180 || /[\u0000-\u001f\u007f/\\]/u.test(name) || !mime) {
-    throw new Error(`«${file.name}»: допустимы только PDF, JPG, PNG, HEIC и HEIF с корректным именем.`);
+    throw new Error(clientText(language, `«${file.name}»: допустимы только PDF, JPG, PNG, HEIC и HEIF с корректным именем.`, `«${file.name}»: атауы дұрыс PDF, JPG, PNG, HEIC және HEIF файлдарына ғана рұқсат етіледі.`));
   }
   if (file.size < 1 || file.size > MAX_FILE_BYTES) {
-    throw new Error(`«${name}»: размер должен быть больше 0 и не превышать 20 МБ.`);
+    throw new Error(clientText(language, `«${name}»: размер должен быть больше 0 и не превышать 20 МБ.`, `«${name}»: көлемі 0-ден үлкен және 20 МБ-тан аспауы керек.`));
   }
   return { name, mime };
 }
@@ -66,16 +67,18 @@ function validateBatch(value: unknown, metadata: Metadata[], caseId: string, req
 }
 
 async function uploadFile(sessionId: string, fileId: string, file: File, onProgress: (percent: number) => void,
-  onProcessing: () => void, onRequest: (request: XMLHttpRequest | null) => void, signal: AbortSignal): Promise<void> {
+  onProcessing: () => void, onRequest: (request: XMLHttpRequest | null) => void, signal: AbortSignal, language: ClientLanguage): Promise<void> {
   const body = new FormData();
   body.append("sessionId", sessionId); body.append("fileId", fileId); body.append("file", file);
   const response = await uploadForm("/api/document-uploads/file", body, { onProgress, onProcessing, onRequest, signal });
-  if (!response.ok) throw new Error(`Сервер не принял «${file.name}» (HTTP ${response.status}). Повторите попытку.`);
+  if (!response.ok) throw new Error(clientText(language, `Сервер не принял «${file.name}» (HTTP ${response.status}). Повторите попытку.`, `Сервер «${file.name}» файлын қабылдамады (HTTP ${response.status}). Қайталап көріңіз.`));
   const result = await response.json();
   if (result?.ok !== true || result?.fileId !== fileId) throw new Error("Сервер не подтвердил загрузку. Повторите попытку.");
 }
 
 export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }: Props) {
+  const tr = useUiText();
+
   const router = useRouter();
   const t = (ru: string, kk: string) => clientText(language, ru, kk);
   const [files, setFiles] = useState<QueuedFile[]>([]);
@@ -105,15 +108,15 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
     event.target.value = "";
     if (!incoming.length) return;
     try {
-      if (files.length + incoming.length > 10) throw new Error("За одну отправку можно выбрать не более 10 файлов.");
+      if (files.length + incoming.length > 10) throw new Error(tr("За одну отправку можно выбрать не более 10 файлов."));
       if (totalBytes + incoming.reduce((sum, file) => sum + file.size, 0) > MAX_BATCH_BYTES) {
-        throw new Error("Общий размер файлов не должен превышать 100 МБ.");
+        throw new Error(tr("Общий размер файлов не должен превышать 100 МБ."));
       }
-      const added = incoming.map((file) => ({ id: ++nextId.current, file, ...checkedFile(file) }));
+      const added = incoming.map((file) => ({ id: ++nextId.current, file, ...checkedFile(file, language) }));
       setFiles((current) => [...current, ...added]);
       setMessage("");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Не удалось добавить файлы.");
+      setMessage(error instanceof Error ? error.message : tr("Не удалось добавить файлы."));
     }
   }
 
@@ -131,20 +134,20 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
     activeRequest.current?.abort();
     busy.current = false;
     setPhase("aborted");
-    setMessage("Загрузка остановлена. Вы можете повторить отправку того же набора файлов.");
+    setMessage(tr("Загрузка остановлена. Вы можете повторить отправку того же набора файлов."));
   }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current) return;
-    if (!files.length) { setMessage("Сначала выберите хотя бы один файл."); return; }
+    if (!files.length) { setMessage(tr("Сначала выберите хотя бы один файл.")); return; }
     if (!window.crypto?.subtle || !window.crypto?.getRandomValues) {
-      setMessage("Без WebCrypto загрузка недоступна. Откройте страницу в современном браузере через HTTPS.");
+      setMessage(tr("Без WebCrypto загрузка недоступна. Откройте страницу в современном браузере через HTTPS."));
       return;
     }
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-    if (!url || !publishableKey) { setMessage("Загрузка документов сейчас недоступна."); return; }
+    if (!url || !publishableKey) { setMessage(tr("Загрузка документов сейчас недоступна.")); return; }
 
     const currentRun = ++runId.current;
     busy.current = true;
@@ -156,7 +159,7 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
     try {
       const metadata: Metadata[] = [];
       for (const item of files) {
-        const checked = checkedFile(item.file);
+        const checked = checkedFile(item.file, language);
         const hash = await sha256(await item.file.arrayBuffer());
         if (!stillCurrent()) return;
         metadata.push({ ...checked, size: item.file.size, sha256: hash });
@@ -177,7 +180,7 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
           window.sessionStorage.setItem(storageKey, idempotencyKey);
         }
       } catch {
-        throw new Error("Браузер не позволяет сохранить состояние отправки. Разрешите хранение данных для этого сайта и повторите попытку.");
+        throw new Error(tr("Браузер не позволяет сохранить состояние отправки. Разрешите хранение данных для этого сайта и повторите попытку."));
       }
 
       setLocked(true);
@@ -189,7 +192,7 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
         p_request_id: requestId, p_idempotency_key: idempotencyKey, p_files: metadata,
       }).abortSignal(controller.signal);
       if (!stillCurrent()) return;
-      if (error) throw new Error(`Не удалось подготовить отправку: ${error.message}`);
+      if (error) throw new Error(tr("Не удалось подготовить отправку. Повторите попытку."));
       const batch = validateBatch(data, metadata, caseId, requestId);
       if (batch.status === "pending") {
         setPhase("uploading");
@@ -202,7 +205,7 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
             await uploadFile(batch.session_id, target.id, item.file,
               (percent) => { if (stillCurrent()) setProgress((current) => ({ ...current, [item.id]: percent })); },
               () => { if (stillCurrent()) setFileStates((current) => ({ ...current, [item.id]: "processing" })); },
-              (request) => { activeRequest.current = request; }, controller.signal);
+              (request) => { activeRequest.current = request; }, controller.signal, language);
           } catch (uploadError) {
             if (stillCurrent()) setFileStates((current) => ({ ...current, [item.id]: "error" }));
             throw uploadError;
@@ -216,14 +219,14 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
           p_session_id: batch.session_id,
         }).abortSignal(controller.signal);
         if (!stillCurrent()) return;
-        if (completeError) throw new Error(`Не удалось завершить отправку: ${completeError.message}`);
+        if (completeError) throw new Error(tr("Не удалось завершить отправку. Повторите попытку."));
       }
       try { window.sessionStorage.removeItem(storageKey); } catch { /* Upload is complete. */ }
       router.push(`${view === "staff" ? "/staff" : "/account"}/cases/${encodeURIComponent(caseId)}/documents?uploaded=1`);
     } catch (error) {
       if (!stillCurrent()) return;
       setPhase("error");
-      setMessage(error instanceof Error ? error.message : "Не удалось отправить файлы. Повторите попытку.");
+      setMessage(error instanceof Error ? error.message : tr("Не удалось отправить файлы. Повторите попытку."));
     } finally {
       if (stillCurrent()) {
         busy.current = false;
@@ -256,11 +259,11 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
     </label>
     <small>{t("До 10 файлов: 20 МБ на файл и 100 МБ за отправку. Порядок можно изменить до отправки.", "10 файлға дейін: әр файл 20 МБ-қа дейін, барлығы 100 МБ-қа дейін. Файлдардың ретін жібермей тұрып өзгертуге болады.")}</small>
     {files.length > 0 && <>
-      <div className={styles.summary}>{files.length} / 10 {t("файлов", "файл")} · {(totalBytes / 1024 / 1024).toFixed(1)} / 100 МБ</div>
+      <div className={styles.summary}>{files.length} / 10 {t("файлов", "файл")} · {(totalBytes / 1024 / 1024).toFixed(1)} {tr(" / 100 МБ")}</div>
       <ol className={styles.list}>{files.map((item, index) => {
         const status = fileStates[item.id] ?? "waiting";
         return <li className={styles.item} key={item.id}>
-          <div className={styles.fileInfo}><strong>{item.name}</strong><small>{(item.file.size / 1024 / 1024).toFixed(1)} МБ · {statusLabels[status]}{status === "uploading" ? ` ${progress[item.id] ?? 0}%` : ""}</small></div>
+          <div className={styles.fileInfo}><strong>{item.name}</strong><small>{(item.file.size / 1024 / 1024).toFixed(1)} {tr(" МБ · ")}{statusLabels[status]}{status === "uploading" ? ` ${progress[item.id] ?? 0}%` : ""}</small></div>
           {!locked && !working && <div className={styles.controls}>
             <button type="button" aria-label={t(`Поднять ${item.name}`, `${item.name}: жоғары жылжыту`)} disabled={index === 0} onClick={() => move(index, -1)}><NavIcon name="up" size={18} /></button>
             <button type="button" aria-label={t(`Опустить ${item.name}`, `${item.name}: төмен жылжыту`)} disabled={index === files.length - 1} onClick={() => move(index, 1)}><NavIcon name="down" size={18} /></button>
@@ -270,7 +273,7 @@ export function DocumentUploadForm({ caseId, requestId, view, language = "ru" }:
         </li>;
       })}</ol>
     </>}
-    {message && <p className={phase === "aborted" ? styles.notice : styles.error} role="alert">{message}</p>}
+    {message && <p className={phase === "aborted" ? styles.notice : styles.error} role="alert">{tr(message)}</p>}
     {working && <p className={styles.notice} role="status">{phase === "hashing" ? t("Проверяем файлы…", "Файлдар тексерілуде…") : phase === "preparing" ? t("Подготавливаем отправку…", "Файлдар жіберуге дайындалуда…") : phase === "processing" ? t("Завершаем отправку…", "Жіберу аяқталуда…") : t("Отправляем файлы по очереди…", "Файлдар кезекпен жіберілуде…")}</p>}
     <div className={styles.actions}>
       <button type="submit" disabled={working || files.length === 0}>{locked ? t("Повторить отправку", "Қайта жіберу") : t("Отправить файлы", "Файлдарды жіберу")}</button>

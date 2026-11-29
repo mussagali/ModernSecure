@@ -1,10 +1,12 @@
+import { trustedRequestOrigin } from "../../../../lib/request-origin";
 import { createClient } from "../../../../lib/supabase/server";
 import { storageAdmin, MAX_DOCUMENT_BYTES } from "../../../../lib/document-files";
 import { readBoundedBytes, UploadInputError } from "../../../../lib/upload-request";
 
 const targets = new Set(["/api/contracts", "/api/payment-receipts", "/api/document-uploads/file", "/api/message-attachments", "/api/staff-message-attachments"]);
 export async function POST(request: Request) {
-  if (!process.env.APP_ORIGIN || request.headers.get("origin") !== process.env.APP_ORIGIN) return new Response(null, { status: 403 });
+  const requestOrigin = trustedRequestOrigin(request, process.env.APP_ORIGIN, process.env.NODE_ENV);
+  if (!requestOrigin) return new Response(null, { status: 403 });
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   if (!auth?.claims?.sub) return new Response(null, { status: 401 });

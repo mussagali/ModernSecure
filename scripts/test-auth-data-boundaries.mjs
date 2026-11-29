@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { trustedRequestOrigin } from '../lib/request-origin.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import ts from 'typescript';
@@ -82,6 +83,7 @@ try {
     },
   };
   const route = load('app/api/uploads/prepare/route.ts', name => {
+    if (name.endsWith('/request-origin')) return { trustedRequestOrigin };
     if (name.endsWith('/supabase/server')) return { createClient: async () => supabase };
     if (name.endsWith('/document-files')) return { MAX_DOCUMENT_BYTES: 20971520, storageAdmin: () => ({
       rpc: async () => { issued++; return { data: id(20), error: null }; },

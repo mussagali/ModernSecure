@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { createMessageSync } from '../lib/message-sync.ts';
+
+let calls = 0, failures = 0;
+const pending = [], received = [];
+const sync = createMessageSync(() => {
+  calls++;
+  return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+}, value => received.push(value), () => failures++);
+const first = sync.refresh();
+const concurrent = sync.refresh();
+sync.refresh();
+assert.equal(calls, 1, 'realtime, poll and send must not start parallel reads');
+assert.equal(first, concurrent);
+pending.shift().resolve(['first message']);
+await Promise.resolve();
+assert.equal(calls, 2, 'an insert during the first read requires a trailing read');
+pending.shift().resolve(['first message', 'second message']);
+await first;
+assert.deepEqual(received.at(-1), ['first message', 'second message']);
+const failure = sync.refresh();
+pending.shift().reject(new Error('offline'));
+await failure;
+assert.equal(failures, 1);
+const retry = sync.refresh();
+pending.shift().resolve(['reconnected']);
+await retry;
+assert.deepEqual(received.at(-1), ['reconnected']);
+const late = sync.refresh();
+sync.dispose();
+pending.shift().resolve(['wrong conversation']);
+await late;
+await sync.refresh();
+assert.deepEqual(received.at(-1), ['reconnected'], 'unmounted conversations discard late results');
+assert.equal(calls, 5);
+console.log('PASS message sync: coalescing, inserts during reads, reconnect retry and unmount isolation');

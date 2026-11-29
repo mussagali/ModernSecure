@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getUiText } from "../../../../lib/client-language-server";
 import { ClientPaymentSummary } from "../../../../components/ClientPaymentSummary";
 import { NavIcon } from "../../../../components/NavIcon";
 import { ReferenceIcon as Icon } from "../../../../components/ReferenceIcon";
@@ -12,6 +13,8 @@ import { markClientNotificationsRead } from "./actions";
 import { openClientNotification } from "../../notifications/actions";
 
 export default async function ClientCaseOverview({ params, home = false }: { params: Promise<{ id: string }>; home?: boolean }) {
+  const tr = await getUiText();
+
   const { id } = await params;
   const { supabase, userId, item } = await requireClientCase(id);
   const root = `/account/cases/${id}`;
@@ -37,7 +40,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
     home ? supabase.from("messages").select("body, created_at, sender_user_id").eq("case_id", id).neq("sender_user_id", userId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1) : null,
   ]);
   if ([stagesResult, eventsResult, suspensionsResult, tasksResult, docsResult, unreadResult, assignmentsResult, contractsResult, noticesResult, versionResult, ...(financial ?? []), latest].some((result) => result?.error) || !versionResult.data) {
-    throw new Error("Не удалось загрузить данные дела");
+    throw new Error(tr("Не удалось загрузить данные дела"));
   }
   const t = (ru: string, kk: string) => clientText(language, ru, kk);
   const label = (value: string) => clientLabel(language, value);
@@ -58,7 +61,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
     message ? supabase.rpc("case_message_authors", { p_case_id: id }) : { data: [], error: null },
     supabase.from("service_templates").select("name").eq("id", versionResult.data.service_id).maybeSingle(),
   ]);
-  if (filesResult.error || staffResult.error || authorsResult.error || service.error) throw new Error("Не удалось загрузить документы и участников дела");
+  if (filesResult.error || staffResult.error || authorsResult.error || service.error) throw new Error(tr("Не удалось загрузить документы и участников дела"));
   const lawyers = (staffResult.data ?? []).filter((person) => person.role === "lawyer");
   const unread = Number(unreadResult.data ?? 0);
   const actions = clientNextActions({ caseId: id, caseActive: active, tasks: tasksResult.data ?? [], requests, files: filesResult.data ?? [], unreadMessages: unread });
@@ -74,7 +77,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
     return <div className="client-portal-stack">
       {action && <Link className="client-needed" href={linkedDocument(action.href)}>
         <span className="client-round"><Icon name={action.kind === "document" ? "Upload" : "ListChecks"} /></span>
-        <span><small>{t("Нужно от вас", "Сізден қажет")}</small><strong>{action.kind === "document" && action.title === "Справка с места работы" && action.detail === "Загрузить документ" ? t("Загрузите справку с места работы", "Жұмыс орнынан анықтаманы жүктеңіз") : label(action.title)}</strong></span><NavIcon name="chevron" size={18} />
+        <span><small>{t("Нужно от вас", "Сізден қажет")}</small><strong>{action.kind === "document" && action.title === tr("Справка с места работы") && action.detail === tr("Загрузить документ") ? t("Загрузите справку с места работы", "Жұмыс орнынан анықтаманы жүктеңіз") : label(action.title)}</strong></span><NavIcon name="chevron" size={18} />
       </Link>}
       <section className="client-surface client-case-preview">
         <div className="client-split"><span className="client-subtle">{serviceName}</span>{currentIndex >= 0 && <span className="client-tag">{t(`Этап ${currentIndex + 1} из ${stages.length}`, `Кезең ${currentIndex + 1}/${stages.length}`)}</span>}</div>
@@ -86,7 +89,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
       {payment && payment.count > 0 && <ClientPaymentSummary language={language} schedule={payment} details={financial?.[3].data?.payment_details} scheduleHref={`${root}/payments${scheduleQuery}#payment-schedule`} suspended={!active} />}
       {message && <Link className="client-surface client-message-preview" href={`${root}/messages`}>
         <span className="client-round">{author?.trim().slice(0, 1).toLocaleUpperCase(language) || <Icon name="MessageCircle" />}</span>
-        <span><strong>{author || t("Чат по делу", "Іс бойынша чат")}</strong><small>{message.body === "Вложение" ? t("Вложение", "Тіркеме") : message.body}</small></span>
+        <span><strong>{author || t("Чат по делу", "Іс бойынша чат")}</strong><small>{message.body === tr("Вложение") ? t("Вложение", "Тіркеме") : message.body}</small></span>
         <span><small>{clientDate(message.created_at, language, { hour: "2-digit", minute: "2-digit" })}</small>{unread > 0 && <b className="client-unread" aria-label={t(`Непрочитанных: ${unread}`, `Оқылмағаны: ${unread}`)}>{unread > 99 ? "99+" : unread}</b>}</span>
       </Link>}
     </div>;

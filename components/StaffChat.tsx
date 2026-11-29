@@ -1,5 +1,7 @@
 "use client";
 
+import { useAutosizeTextarea } from "./useAutosizeTextarea";
+
 import { uploadForm } from "../lib/direct-upload";
 
 import Link from "next/link";
@@ -61,6 +63,8 @@ export function StaffChat({ userId, selectedId, selectedThreadId, returnCase, co
   const current = selectedPerson;
   const latestHref = current ? `/staff/chat?${new URLSearchParams({ to: current.user_id, ...(returnCase ? { fromCase: returnCase.id } : {}) })}` : "/staff/chat";
   const [draft, setDraft] = useState("");
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+  useAutosizeTextarea(draftRef, draft);
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -296,7 +300,7 @@ export function StaffChat({ userId, selectedId, selectedThreadId, returnCase, co
             <div className={styles.composeRow}>
               <input ref={fileInput} type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" multiple onChange={addFiles} disabled={sending} className={styles.hiddenFile} tabIndex={-1} aria-hidden="true" />
               <button type="button" className={styles.attachButton} onClick={() => fileInput.current?.click()} disabled={sending} aria-label="Прикрепить файлы" title="Прикрепить файлы"><NavIcon name="plus" /></button>
-              <textarea value={draft} onChange={(event) => { setDraft(event.target.value); key.current = null; }} onKeyDown={onKeyDown} maxLength={4000} rows={1} disabled={sending} placeholder="Напишите коллеге…" aria-label="Сообщение коллеге" />
+              <textarea ref={draftRef} value={draft} onChange={(event) => { setDraft(event.target.value); key.current = null; }} onKeyDown={onKeyDown} maxLength={4000} rows={1} disabled={sending} placeholder="Напишите коллеге…" aria-label="Сообщение коллеге" />
               <button type="submit" className={styles.sendButton} disabled={sending || (!draft.trim() && !files.length)} aria-label={sending ? "Отправка" : "Отправить сообщение"}>{sending ? "…" : <NavIcon name="arrow" />}</button>
             </div>
           </form>

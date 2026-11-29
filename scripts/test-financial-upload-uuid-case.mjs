@@ -1,3 +1,4 @@
+import { trustedRequestOrigin } from "../lib/request-origin.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -66,6 +67,7 @@ function loadRoute(route, state, form) {
     },
   };
   const dependencies = {
+    "../../../lib/request-origin": { trustedRequestOrigin },
     "../../../lib/document-files": {
       checkDocumentFile: async () => checked,
       MAX_DOCUMENT_BYTES: 20 * 1024 * 1024,

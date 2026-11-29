@@ -1,4 +1,5 @@
 import { MobilePush } from "../../components/MobilePush";
+import { getUiText } from "../../lib/client-language-server";
 import { redirect } from "next/navigation";
 import { createClient } from "../../lib/supabase/server";
 import { getStaffStatus } from "../../lib/staff";
@@ -10,15 +11,17 @@ import { ClientDataSync } from "../../components/ClientDataSync";
 import { ClientShell } from "../../components/ClientShell";
 
 export default async function AccountLayout({ children }: { children: React.ReactNode }) {
+  const tr = await getUiText();
+
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   if (auth?.claims?.sub) {
     const { staff, error: staffError } = await getStaffStatus(supabase);
-    if (staffError) throw new Error("Не удалось проверить роль аккаунта");
+    if (staffError) throw new Error(tr("Не удалось проверить роль аккаунта"));
     if (staff) redirect(workspaceDestination(staff));
     await requireAccountApproval(supabase);
     const { data, error } = await supabase.rpc("client_consent_status");
-    if (error) throw new Error("Не удалось проверить согласия");
+    if (error) throw new Error(tr("Не удалось проверить согласия"));
     if (!error && data === false) redirect("/consent");
   }
   const { data: client } = auth?.claims?.sub ? await supabase.from("clients").select("id").eq("user_id", auth.claims.sub).maybeSingle() : { data: null };

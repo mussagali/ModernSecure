@@ -435,3 +435,13 @@ Native shield/check assets retain their older provenance from `components/Brand.
 - Don't invent balances, cases, receipts, or published legal documents to match screenshots.
 - Don't call source review, successful builds, or HTTP checks rendered or pixel-perfect acceptance.
 - Don't treat this pass as native release, load-test, or physical-device acceptance.
+
+## Shared workspace update — November 2026
+
+For `/account/**` and `/staff/**`, the supplied Russian/Kazakh mobile portal PDFs are the current visual reference. `app/workspace-theme.css` loads in the root layout and defines the shared light canvas (`#f2f3f5`), white 18px cards, dark text (`#161923`), muted text (`#555e71`) and purple actions (`#3d3ba5`). Both workspaces use system sans-serif typography, with 16px text inputs and 44px minimum primary touch controls. Authentication keeps its separate existing brand presentation.
+
+`StaffToday` is shared across desktop and mobile. Staff role permissions and destinations remain separate from client navigation. Small screens use one column, safe-area-aware bottom navigation and wrapping page actions. The client case/payment measures remain bounded on wide screens.
+
+Loading uses `WorkspaceSkeleton` cards with the same palette and spacing. Shell route attributes apply layout before streamed content arrives; do not base initial shell positioning solely on `:has()` descendants that only appear after data loading.
+
+Both chat composers use `useAutosizeTextarea`: multiline text grows from 48px to 160px, then scrolls inside the input, and shrinks on reset. `useChatViewport` handles the mobile visual viewport and temporarily hides bottom navigation when the keyboard covers it. Preserve pinch zoom and verify the keyboard behavior on a physical iPhone before a mobile release.

@@ -1,6 +1,10 @@
 "use client";
+import { useUiText } from "./UiLanguage";
+
+import { useAutosizeTextarea } from "./useAutosizeTextarea";
 
 import { uploadForm } from "../lib/direct-upload";
+import { createMessageSync } from "../lib/message-sync";
 
 import { NavIcon } from "./NavIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
@@ -68,6 +72,8 @@ function FileIcon({ image = false }: { image?: boolean }) {
 }
 
 export default function CaseConversation({ caseId, caseNumber, caseTitle, backHref, backLabel, contactName, contactSubtitle, phone, language = "ru", milestones, documentAction, quickQuestion, viewer, userId, clientUserId, senderNames, businessHours, responseExpectation, messages, olderCursor, canSend, unread, readControl, initialNotice, initialError }: Props) {
+  const tr = useUiText();
+
   const router = useRouter();
   const t = (ru: string, kk: string) => clientText(language, ru, kk);
   const goBack = backLabel ?? t("Вернуться к делу", "Іске оралу");
@@ -77,7 +83,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
   const followLatestRef = useRef(true);
   const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
   const keyRef = useRef<string | null>(null);
-  const latestIdRef = useRef<string | null>(messages.at(-1)?.id ?? null);
+  const syncMessagesRef = useRef<() => Promise<void>>(async () => {});
   const markReadRef = useRef<() => void>(() => {});
   const [visibleMessages, setVisibleMessages] = useState(messages);
   const [previousMessages, setPreviousMessages] = useState(messages);
@@ -91,6 +97,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
   const [historyError, setHistoryError] = useState("");
   const latestMessageId = visibleMessages.at(-1)?.id ?? null;
   const [body, setBody] = useState("");
+  useAutosizeTextarea(draftRef, body);
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState(initialError ?? "");
   const [notice, setNotice] = useState(initialNotice ?? "");
@@ -102,9 +109,6 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
   useEffect(() => {
     if (timelineRef.current && followLatestRef.current) timelineRef.current.scrollTop = timelineRef.current.scrollHeight;
   }, [latestMessageId]);
-  useEffect(() => {
-    latestIdRef.current = messages.at(-1)?.id ?? null;
-  }, [messages]);
   useLayoutEffect(() => {
     const snapshot = prependScrollRef.current;
     const timeline = timelineRef.current;
@@ -155,28 +159,33 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     if (!url || !key) return;
     const supabase = createBrowserClient(url, key);
     let mounted = true;
+    const sync = createMessageSync(async () => {
+      const { data, error } = await supabase.from("messages")
+        .select("id,sender_user_id,body,created_at,message_attachments(id,original_name,size_bytes,detected_mime_type,position)")
+        .eq("case_id", caseId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(50);
+      if (error) throw error;
+      return ((data ?? []) as Message[]).reverse().map(message => ({ ...message,
+        message_attachments: [...(message.message_attachments ?? [])].sort((a, b) => a.position - b.position),
+      }));
+    }, rows => {
+      setVisibleMessages(current => mergeMessages(current, rows));
+      setConnection("live");
+    }, () => setConnection(navigator.onLine ? "syncing" : "offline"));
+    syncMessagesRef.current = sync.refresh;
     const channel = supabase.channel(`case-messages:${caseId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `case_id=eq.${caseId}` }, () => {
-        if (mounted) router.refresh();
+        if (mounted) void sync.refresh();
       })
       .subscribe((status) => {
         if (mounted) setConnection(status === "SUBSCRIBED" ? "live" : navigator.onLine ? "syncing" : "offline");
+        if (mounted && status === "SUBSCRIBED") void sync.refresh();
       });
     async function checkForMessages() {
       if (!mounted || !navigator.onLine) return;
-      const { data, error } = await supabase.from("messages").select("id")
-        .eq("case_id", caseId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1);
-      if (!mounted) return;
-      if (error) { setConnection(navigator.onLine ? "syncing" : "offline"); return; }
-      setConnection("live");
-      const newest = data?.[0]?.id ?? null;
-      if (newest !== latestIdRef.current) {
-        latestIdRef.current = newest;
-        router.refresh();
-      }
+      await sync.refresh();
     }
     const refresh = () => { if (document.visibilityState === "visible") void checkForMessages(); };
-    const online = () => { setConnection("syncing"); router.refresh(); };
+    const online = () => { setConnection("syncing"); void sync.refresh(); };
     const offline = () => setConnection("offline");
     const interval = window.setInterval(() => { if (document.visibilityState === "visible") void checkForMessages(); }, 4_000);
     document.addEventListener("visibilitychange", refresh);
@@ -184,6 +193,8 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     window.addEventListener("offline", offline);
     return () => {
       mounted = false;
+      sync.dispose();
+      syncMessagesRef.current = async () => {};
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", online);
@@ -194,10 +205,10 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
 
   async function loadOlder() {
     if (!historyCursor || historyLoading) return;
-    if (!navigator.onLine) { setHistoryError("Нет соединения. Вернитесь к истории после восстановления сети."); return; }
+    if (!navigator.onLine) { setHistoryError(tr("Нет соединения. Вернитесь к истории после восстановления сети.")); return; }
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-    if (!url || !key) { setHistoryError("История временно недоступна."); return; }
+    if (!url || !key) { setHistoryError(tr("История временно недоступна.")); return; }
     setHistoryLoading(true);
     setHistoryError("");
     try {
@@ -208,7 +219,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
         p_before_id: historyCursor.id,
         p_limit: 51,
       });
-      if (error) throw new Error("Не удалось загрузить ранние сообщения. Повторите попытку.");
+      if (error) throw new Error(tr("Не удалось загрузить ранние сообщения. Повторите попытку."));
       const rows = (data ?? []) as Array<Omit<Message, "message_attachments">>;
       const shown = rows.slice(0, 50).reverse();
       const { data: attachments, error: attachmentError } = shown.length
@@ -216,7 +227,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
           .select("id, message_id, original_name, size_bytes, detected_mime_type, position")
           .in("message_id", shown.map((message) => message.id))
         : { data: [], error: null };
-      if (attachmentError) throw new Error("Не удалось загрузить вложения истории. Повторите попытку.");
+      if (attachmentError) throw new Error(tr("Не удалось загрузить вложения истории. Повторите попытку."));
       const byMessage = new Map<string, Attachment[]>();
       for (const { message_id, ...file } of attachments ?? []) {
         const list = byMessage.get(message_id) ?? [];
@@ -237,7 +248,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
       setHistoryCursor(rows.length > 50 && shown[0]
         ? { created_at: shown[0].created_at, id: shown[0].id } : null);
     } catch (cause) {
-      setHistoryError(cause instanceof Error ? cause.message : "Не удалось загрузить историю.");
+      setHistoryError(cause instanceof Error ? cause.message : tr("Не удалось загрузить историю."));
     } finally { setHistoryLoading(false); }
   }
 
@@ -251,12 +262,12 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     if (inputRef.current) inputRef.current.value = "";
     if (!incoming.length) return;
     const candidates = [...files, ...incoming];
-    if (candidates.length > maxFiles) { setError("Можно прикрепить не более 5 файлов за раз."); return; }
+    if (candidates.length > maxFiles) { setError(tr("Можно прикрепить не более 5 файлов за раз.")); return; }
     if (candidates.some((file) => !allowedExtensions.test(file.name) || file.name.length > 180 || file.size < 1 || file.size > maxFileBytes)) {
-      setError("Подойдут PDF, JPG, PNG, HEIC и HEIF до 20 МБ каждый; имя файла | до 180 символов."); return;
+      setError(tr("Подойдут PDF, JPG, PNG, HEIC и HEIF до 20 МБ каждый; имя файла | до 180 символов.")); return;
     }
     if (candidates.reduce((sum, file) => sum + file.size, 0) > maxTotalBytes) {
-      setError("Общий размер вложений не должен превышать 40 МБ."); return;
+      setError(tr("Общий размер вложений не должен превышать 40 МБ.")); return;
     }
     setFiles(candidates);
     setError("");
@@ -282,8 +293,8 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending || !canSend) return;
-    if (!body.trim() && !files.length) { setError("Напишите сообщение или прикрепите файл."); return; }
-    if (!navigator.onLine) { setError("Нет соединения. Сообщение и файлы остались в форме | отправьте их после восстановления сети."); return; }
+    if (!body.trim() && !files.length) { setError(tr("Напишите сообщение или прикрепите файл.")); return; }
+    if (!navigator.onLine) { setError(tr("Нет соединения. Сообщение и файлы остались в форме | отправьте их после восстановления сети.")); return; }
     setSending(true);
     setError("");
     setNotice("");
@@ -298,16 +309,16 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     try {
       const response = await uploadForm("/api/message-attachments", form);
       const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
-      if (!response.ok || !result?.ok) throw new Error(result?.error || "Сообщение не отправлено. Попробуйте ещё раз.");
+      if (!response.ok || !result?.ok) throw new Error(result?.error || tr("Сообщение не отправлено. Попробуйте ещё раз."));
       setBody("");
       setFiles([]);
       keyRef.current = null;
-      setNotice("Сообщение отправлено");
-      router.refresh();
+      setNotice(tr("Сообщение отправлено"));
+      void syncMessagesRef.current();
     } catch (cause) {
       setError(cause instanceof TypeError
-        ? "Не удалось связаться с сервером. Сообщение и файлы остались в форме | повторите отправку."
-        : cause instanceof Error ? cause.message : "Не удалось отправить сообщение. Проверьте соединение и попробуйте ещё раз.");
+        ? tr("Не удалось связаться с сервером. Сообщение и файлы остались в форме | повторите отправку.")
+        : cause instanceof Error ? cause.message : tr("Не удалось отправить сообщение. Проверьте соединение и попробуйте ещё раз."));
     } finally { setSending(false); }
   }
 
@@ -321,7 +332,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
   return <section className={styles.chat} data-viewer={viewer} aria-label={t(`Переписка по делу № ${caseNumber}`, `№ ${caseNumber} іс бойынша чат`)}>
     <header className={styles.header}>
       <Link href={backHref} className={styles.backButton} aria-label={goBack} title={goBack}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></Link>
-      <div className={styles.avatar} aria-hidden="true">{contactName.trim().charAt(0).toUpperCase() || "С"}</div>
+      <div className={styles.avatar} aria-hidden="true">{contactName.trim().charAt(0).toUpperCase() || tr("С")}</div>
       <div className={styles.headerText}><h1>{contactName}</h1><span title={caseTitle}>{contactSubtitle ?? t(`Дело № ${caseNumber} · ${caseTitle}`, `№ ${caseNumber} іс · ${clientLabel(language, caseTitle)}`)}</span></div>
       <div className={styles.headerRight}>{unread > 0 && <span className={styles.unread}>{t(`${unread} новых среди последних`, `Соңғылардың ішінде ${unread} жаңа хабарлама`)}</span>}<span className={`${styles.connection} ${connection === "live" ? styles.connectionLive : ""}`} aria-live="polite"><i aria-hidden="true" />{connection === "live" ? t("Автообновление", "Автоматты жаңарту") : connection === "offline" ? t("Нет соединения", "Байланыс жоқ") : t("Синхронизация", "Синхрондау")}</span></div>
       {phone && <a className={styles.phone} href={`tel:${phone}`} aria-label={t("Позвонить в компанию", "Компанияға қоңырау шалу")}><ReferenceIcon name="Phone" size={18} /></a>}
@@ -334,7 +345,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
 
     {(historyCursor || historyError) && <nav className={styles.historyNav} aria-label={t("История переписки", "Хабарламалар тарихы")}>
       <button type="button" onClick={loadOlder} disabled={!historyCursor || historyLoading}>{historyLoading ? t("Загружаем историю…", "Тарих жүктелуде…") : t("Показать предыдущие сообщения", "Алдыңғы хабарламаларды көрсету")}</button>
-      {historyError && <span role="alert">{historyError}</span>}
+      {historyError && <span role="alert">{tr(historyError)}</span>}
     </nav>}
 
     <div className={styles.timeline} ref={timelineRef} onScroll={onTimelineScroll}><div className={styles.messageStack}>
@@ -356,7 +367,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
           {showDay && <div className={styles.day}><span>{day}</span></div>}
           <article className={`${styles.bubble} ${own ? styles.own : styles.other}`}>
             {!own && <span className={styles.author}>{author}</span>}
-            {(message.body !== "Вложение" || message.message_attachments.length === 0) && <p>{message.body}</p>}
+            {(message.body !== tr("Вложение") || message.message_attachments.length === 0) && <p>{message.body}</p>}
             {message.message_attachments.length > 0 && <div className={styles.attachments}>
               {[...message.message_attachments].sort((a, b) => a.position - b.position).map((file) => <a key={file.id} className={styles.fileCard} href={`/api/message-attachments/${file.id}${canPreviewFile(file.detected_mime_type) ? "?preview=1" : ""}`} target="_blank" rel="noopener noreferrer" aria-label={canPreviewFile(file.detected_mime_type) ? t(`Открыть файл ${file.original_name}`, `${file.original_name} файлын ашу`) : t(`Скачать файл ${file.original_name}`, `${file.original_name} файлын жүктеп алу`)}>
                 <span className={styles.fileIcon}><FileIcon image={Boolean(file.detected_mime_type?.startsWith("image/"))}/></span>
@@ -381,15 +392,15 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
             {documentAction && <Link href={documentAction.href}>{documentAction.label}</Link>}
             {quickQuestion && !body.trim() && <button type="button" disabled={sending} onClick={() => { changeDraft(quickQuestion); draftRef.current?.focus(); }}>{quickQuestion}</button>}
           </div>}
-          {files.length > 0 && <div className={styles.queued} aria-label="Выбранные файлы">{files.map((file, index) => <div className={styles.queuedFile} key={`${file.name}-${file.lastModified}-${index}`}><span className={styles.queuedIcon}><FileIcon image={file.type.startsWith("image/")}/></span><span title={file.name}>{file.name}</span><small>{formatSize(file.size)}</small><button type="button" onClick={() => { setFiles(files.filter((_, position) => position !== index)); keyRef.current = null; }} aria-label={`Убрать ${file.name}`} disabled={sending}><NavIcon name="close" size={18} /></button></div>)}</div>}
+          {files.length > 0 && <div className={styles.queued} aria-label={tr("Выбранные файлы")}>{files.map((file, index) => <div className={styles.queuedFile} key={`${file.name}-${file.lastModified}-${index}`}><span className={styles.queuedIcon}><FileIcon image={file.type.startsWith("image/")}/></span><span title={file.name}>{file.name}</span><small>{formatSize(file.size)}</small><button type="button" onClick={() => { setFiles(files.filter((_, position) => position !== index)); keyRef.current = null; }} aria-label={`Убрать ${file.name}`} disabled={sending}><NavIcon name="close" size={18} /></button></div>)}</div>}
           <div className={styles.composeRow}>
             <input ref={inputRef} id={`chat-files-${viewer}`} className={styles.hiddenFile} type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" multiple onChange={(event) => addFiles(Array.from(event.target.files ?? []))} disabled={sending} tabIndex={-1} aria-hidden="true" />
             <button type="button" className={styles.attachButton} title={t("Прикрепить файлы", "Файл тіркеу")} aria-label={t("Прикрепить файлы", "Файл тіркеу")} onClick={() => inputRef.current?.click()} disabled={sending}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m8 12.5 6.5-6.5a3.5 3.5 0 0 1 5 5l-9 9a5 5 0 0 1-7-7l9.5-9.5"/></svg></button>
-            <textarea ref={draftRef} value={body} onChange={(event) => changeDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={viewer === "staff" ? "Напишите сообщение…" : t("Сообщение юристу", "Заңгерге хабарлама")} aria-label={t("Сообщение", "Хабарлама")} rows={1} maxLength={4000} disabled={sending} />
+            <textarea ref={draftRef} value={body} onChange={(event) => changeDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={viewer === "staff" ? tr("Напишите сообщение…") : t("Сообщение юристу", "Заңгерге хабарлама")} aria-label={t("Сообщение", "Хабарлама")} rows={1} maxLength={4000} disabled={sending} />
             <button className={styles.sendButton} type="submit" disabled={sending || (!body.trim() && files.length === 0)} aria-label={sending ? t("Отправляется", "Жіберілуде") : t("Отправить сообщение", "Хабарлама жіберу")}><NavIcon name="up" size={22} /></button>
           </div>
           <div className={styles.composeHint}><span>{t("PDF и изображения до 20 МБ · Enter отправляет сообщение", "PDF және суреттер 20 МБ-қа дейін · Enter хабарламаны жібереді")}</span><span>{files.length}/5 {t("файлов", "файл")}</span></div>
-          {dragging && <div className={styles.dropOverlay}>Отпустите файлы, чтобы прикрепить</div>}
+          {dragging && <div className={styles.dropOverlay}>{tr("Отпустите файлы, чтобы прикрепить")}</div>}
         </form>}
     </div>
   </section>;

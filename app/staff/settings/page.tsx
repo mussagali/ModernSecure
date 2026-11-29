@@ -18,7 +18,7 @@ export default async function StaffSettingsPage({ searchParams }: {
   if (contactResult.error || faqResult.error || staleResult.error) throw new Error("Не удалось загрузить настройки");
   const contact = contactResult.data;
   const query = await searchParams;
-  return <><div className="staff-page-heading"><div><h1>Настройки и ответы</h1><p>Реальные контакты появятся в разделе «Помощь», а время работы и срок ответа | также над перепиской по делу. Пустые поля не показываются.</p></div></div>
+  return <><div className="staff-page-heading"><div><h1>Настройки и ответы</h1><p>Реальные контакты появятся в разделе «Помощь», а время работы и срок ответа — также над перепиской по делу. Пустые поля не показываются.</p></div></div>
     {(query.contactSaved || query.faqSaved || query.staleSaved) && <div className="staff-alert is-success" role="status">Изменения сохранены и записаны в журнал.</div>}
     {query.error && <div className="staff-alert is-error" role="alert">{query.error === "conflict" ? "Настройки уже изменились в другой вкладке. Обновите страницу и внесите изменения заново." : query.error === "invalid" ? "Проверьте заполнение и длину полей." : "Не удалось сохранить изменения. Обновите страницу и попробуйте снова."}</div>}
     <p><Link className="staff-text-link" href="/staff/settings/legal">Условия и согласия клиентов</Link></p>

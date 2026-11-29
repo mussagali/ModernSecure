@@ -1,3 +1,5 @@
+import { getClientLanguage } from "../lib/client-language-server";
+import { UiLanguage } from "../components/UiLanguage";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./auth.css";
@@ -10,6 +12,7 @@ import "./reference-design.css";
 import "./staff-reference.css";
 import "./auth-reference.css";
 import "./client-portal.css";
+import "./workspace-theme.css";
 
 export const metadata: Metadata = {
   title: "Современная защита | Рабочее пространство",
@@ -23,10 +26,11 @@ export const viewport: Viewport = {
   themeColor: "#f4f6f8",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const language = await getClientLanguage();
   return (
-    <html lang="ru">
-      <body className="product-ui">{children}</body>
+    <html lang={language}>
+      <body className="product-ui"><UiLanguage language={language}>{children}</UiLanguage></body>
     </html>
   );
 }

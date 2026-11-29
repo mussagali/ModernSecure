@@ -7,8 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		197F9069C633BCF5698A8D1C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 1BA19BEEA6855DFA1128AE6C /* InfoPlist.strings */; };
 		2661DFB6F4480DFDB4F1EEE5 /* WebController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4550070F21F3C26F9EFC0E2A /* WebController.swift */; };
 		40BEABA9C03B220C3344F7CB /* ModernSecureApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E90CB6E218CD089218AB0B0 /* ModernSecureApp.swift */; };
+		7EFE5FBA7666AB64E12F2DAD /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = A06B72D8697E9ED94CBA7662 /* Localizable.strings */; };
 		8E77C4DD679F6CCF190FF315 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 50A866FE51AC20F37F1CC482 /* PrivacyInfo.xcprivacy */; };
 		CFA95079A469D8B2E2776B3F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FBDB30BC760B423188D9AA95 /* Assets.xcassets */; };
 		D9C13116D86BD701B79960EE /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 483DDE98AC4B482B959D668F /* FirebaseMessaging */; };
@@ -19,6 +21,10 @@
 		4550070F21F3C26F9EFC0E2A /* WebController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebController.swift; sourceTree = "<group>"; };
 		474CF8CA5110E0526BB34F18 /* ModernSecure.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ModernSecure.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		50A866FE51AC20F37F1CC482 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		6974F93107B98A77EAE12A86 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		8EBDDA4F46B6AF3ABAF5E75C /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/Localizable.strings; sourceTree = "<group>"; };
+		BB46D3BC93CD823C8FE47D95 /* kk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = kk; path = kk.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C43FCC6225DABC412F3BCE88 /* kk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = kk; path = kk.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		FBDB30BC760B423188D9AA95 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FF3BA2F4B6CE2880BE7F3BAA /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -59,6 +65,8 @@
 				1E90CB6E218CD089218AB0B0 /* ModernSecureApp.swift */,
 				50A866FE51AC20F37F1CC482 /* PrivacyInfo.xcprivacy */,
 				4550070F21F3C26F9EFC0E2A /* WebController.swift */,
+				1BA19BEEA6855DFA1128AE6C /* InfoPlist.strings */,
+				A06B72D8697E9ED94CBA7662 /* Localizable.strings */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -114,6 +122,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
+				kk,
 				ru,
 			);
 			mainGroup = CC5C0D7193FE8F25FCC8BD5C;
@@ -137,6 +146,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				CFA95079A469D8B2E2776B3F /* Assets.xcassets in Resources */,
+				197F9069C633BCF5698A8D1C /* InfoPlist.strings in Resources */,
+				7EFE5FBA7666AB64E12F2DAD /* Localizable.strings in Resources */,
 				8E77C4DD679F6CCF190FF315 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -154,6 +165,27 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		1BA19BEEA6855DFA1128AE6C /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				C43FCC6225DABC412F3BCE88 /* kk */,
+				6974F93107B98A77EAE12A86 /* ru */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		A06B72D8697E9ED94CBA7662 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				BB46D3BC93CD823C8FE47D95 /* kk */,
+				8EBDDA4F46B6AF3ABAF5E75C /* ru */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		446FB3CAB7CB117428052736 /* Release */ = {

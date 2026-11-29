@@ -58,6 +58,8 @@ const require = name => {
   if (name === 'next/link') return { default: ({ children, ...props }) => React.createElement('a', props, children) };
   if (name === 'next/image') return { default: ({ src, alt, width, height }) => React.createElement('img', { src, alt, width, height }) };
   if (name.endsWith('.css')) return {};
+  if (name.endsWith('/client-language-server')) return { getClientLanguage: async () => 'ru', getUiText: async () => text => text };
+  if (name === './ClientLanguageToggle') return { ClientLanguageToggle: () => null };
   if (name === './ReferenceIcon') return { ReferenceIcon: () => null };
   if (name === '../lib/supabase/server') return { createClient: async () => ({ auth: { getClaims: async () => ({ data: signedIn ? { claims: { sub: 'test-user' } } : null }) } }) };
   if (name === '@supabase/supabase-js') return { createClient: (url, key, options) => {

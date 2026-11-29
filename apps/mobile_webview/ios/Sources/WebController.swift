@@ -20,6 +20,12 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
     private let errorLabel = UILabel()
     private let retryButton = UIButton(type: .system)
 
+    private var interfaceLanguage = UserDefaults.standard.string(forKey: "interfaceLanguage") ?? (Bundle.main.preferredLocalizations.first == "kk" ? "kk" : "ru")
+    private func nativeText(_ key: String) -> String {
+        guard let path = Bundle.main.path(forResource: interfaceLanguage, ofType: "lproj"), let bundle = Bundle(path: path) else { return key }
+        return bundle.localizedString(forKey: key, value: key, table: nil)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .light
@@ -29,9 +35,9 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         let configured = Bundle.main.object(forInfoDictionaryKey: "SiteURL") as? String ?? ""
         guard let url = URL(string: configured), url.host != nil, url.user == nil,
               url.scheme == "https" || (url.scheme == "http" && url.host == "localhost" && isDebug) else {
-            errorTitle.text = "Приложение не настроено"
+            errorTitle.text = nativeText("Приложение не настроено")
             retryButton.isHidden = true
-            showError("Для приложения не настроен адрес сайта.")
+            showError(nativeText("Для приложения не настроен адрес сайта."))
             return
         }
         site = url
@@ -39,6 +45,13 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         config.websiteDataStore = .default()
         config.userContentController.add(WeakScriptHandler(self), name: "ModernSecureNative")
         config.userContentController.addUserScript(WKUserScript(source: "window.ModernSecureNative={postMessage:function(message){window.webkit.messageHandlers.ModernSecureNative.postMessage(message)}};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(source: """
+            (() => {
+              const sync = () => window.ModernSecureNative.postMessage('language:' + (document.documentElement.lang === 'kk' ? 'kk' : 'ru'));
+              new MutationObserver(sync).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
+              sync();
+            })();
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self; web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -121,7 +134,7 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         mark.heightAnchor.constraint(equalToConstant: 40).isActive = true
         errorStack.addArrangedSubview(mark)
         errorStack.setCustomSpacing(20, after: mark)
-        errorTitle.text = "Не удалось загрузить страницу"
+        errorTitle.text = nativeText("Не удалось загрузить страницу")
         errorTitle.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 24, weight: .semibold))
         errorTitle.textColor = NativePalette.ink
         errorTitle.numberOfLines = 0
@@ -137,7 +150,7 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         errorStack.addArrangedSubview(errorLabel)
         errorStack.setCustomSpacing(24, after: errorLabel)
         var retry = UIButton.Configuration.filled()
-        retry.title = "Повторить попытку"
+        retry.title = nativeText("Повторить попытку")
         retry.baseForegroundColor = .white
         retry.baseBackgroundColor = NativePalette.accent
         retry.background.cornerRadius = 10
@@ -186,13 +199,13 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
     }
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         if let http = response.response as? HTTPURLResponse, http.statusCode >= 500, response.isForMainFrame {
-            showError("Сайт временно недоступен. Попробуйте ещё раз позже."); decisionHandler(.cancel); return
+            showError(nativeText("Сайт временно недоступен. Попробуйте ещё раз позже.")); decisionHandler(.cancel); return
         }
         let attachment = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.hasPrefix("attachment") == true
         decisionHandler(!response.canShowMIMEType || attachment ? .download : .allow)
     }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { if (error as NSError).code != NSURLErrorCancelled { showError("Не удалось открыть сайт. Проверьте подключение и повторите попытку.") } }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { if (error as NSError).code != NSURLErrorCancelled { showError("Загрузка прервалась. Повторите попытку.") } }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { if (error as NSError).code != NSURLErrorCancelled { showError(nativeText("Не удалось открыть сайт. Проверьте подключение и повторите попытку.")) } }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { if (error as NSError).code != NSURLErrorCancelled { showError(nativeText("Загрузка прервалась. Повторите попытку.")) } }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         errorScroll.isHidden = true
         web.isHidden = false
@@ -215,8 +228,8 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
     }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         if let url = downloads.removeValue(forKey: ObjectIdentifier(download)) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let alert = UIAlertController(title: "Документ не скачан", message: "Проверьте подключение и доступ к файлу.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Закрыть", style: .default)); present(alert, animated: true)
+        let alert = UIAlertController(title: nativeText("Документ не скачан"), message: nativeText("Проверьте подключение и доступ к файлу."), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: nativeText("Закрыть"), style: .default)); present(alert, animated: true)
     }
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int { previewURL == nil ? 0 : 1 }
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { previewURL! as NSURL }
@@ -235,6 +248,13 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         let port = origin.port == 0 ? (origin.protocol == "https" ? 443 : 80) : origin.port
         guard message.frameInfo.isMainFrame, origin.protocol == site.scheme, origin.host == site.host,
               port == (site.port ?? (site.scheme == "https" ? 443 : 80)), let action = message.body as? String else { return }
+        if action == "language:ru" || action == "language:kk" {
+            interfaceLanguage = action == "language:kk" ? "kk" : "ru"
+            UserDefaults.standard.set(interfaceLanguage, forKey: "interfaceLanguage")
+            errorTitle.text = nativeText("Не удалось загрузить страницу")
+            retryButton.configuration?.title = nativeText("Повторить попытку")
+            return
+        }
         guard FirebaseApp.app() != nil else { reply(["configured": false]); return }
         if action == "enable" {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, _ in

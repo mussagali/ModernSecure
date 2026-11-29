@@ -37,6 +37,7 @@ targets:
     info:
       path: Info.plist
       properties:
+        CFBundleLocalizations: [ru, kk]
         CFBundleDisplayName: Современная защита
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

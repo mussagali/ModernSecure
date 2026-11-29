@@ -8,13 +8,20 @@
 .legal-page > nav { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 .legal-page nav a { min-height: 44px; display: inline-flex; align-items: center; }
 .legal-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.workspace-skeleton { width: min(1100px, calc(100% - 32px)); margin: 24px auto; }
-.workspace-skeleton > p { color: var(--muted); }
-.skeleton-heading, .skeleton-toolbar, .skeleton-row span { border-radius: 6px; background: var(--line); animation: loading-paper 1.6s ease-in-out infinite alternate; }
-.skeleton-heading { width: 45%; max-width: 300px; height: 28px; margin: 24px 0; }
-.skeleton-toolbar { width: 100%; height: 44px; margin: 24px 0; }
-.skeleton-row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 24px; padding: 24px 0; border-bottom: 1px solid var(--line); }
-.skeleton-row span { height: 14px; }
+/* Loading uses the same cards and measure as the finished workspace. */
+.workspace-skeleton { width: 100%; margin: 0 auto; padding: 4px 0; }
+.workspace-skeleton > .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+.skeleton-heading, .skeleton-card > span { display: block; border-radius: 6px; background: #e6e7ec; animation: loading-paper 1.6s ease-in-out infinite alternate; }
+.skeleton-heading { width: 45%; max-width: 260px; height: 32px; margin: 4px 0 20px; }
+.skeleton-cards { display: grid; gap: 12px; }
+.skeleton-card { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 22px; border-radius: 18px; background: #fff; }
+.skeleton-label { width: 45%; height: 14px; }
+.skeleton-title { width: 80%; height: 24px; margin-top: 8px; }
+.skeleton-copy { width: 100%; height: 14px; }
+.skeleton-copy + .skeleton-copy { width: 70%; }
+.skeleton-action { height: 44px; margin-top: 10px; background: #e9e8f6!important; border-radius: 13px!important; }
+.client-app[data-portal=true] .workspace-skeleton { max-width: 43rem; }
+@media(min-width: 1000px) { .staff-reference .skeleton-cards { grid-template-columns: repeat(2,minmax(0,1fr)); } .staff-reference .skeleton-card:last-child { grid-column: 1 / -1; } }
 @keyframes loading-paper { from { opacity: .55; } to { opacity: 1; } }
 .mobile-push-prompt { margin: 24px auto; padding: 20px; max-width: 720px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .mobile-push-prompt p { max-width: 65ch; margin: 0 0 12px; color: var(--muted); font-size: 14px; }

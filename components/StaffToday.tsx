@@ -17,7 +17,7 @@ export function StaffToday({ pending, unread, overdue, unassigned, stale, review
     ...(admin ? [{ label: "Дела без ответственного", subtitle: "Назначить юриста", href: unassigned ? "/staff/overview#staff-unassigned" : "/staff/cases", icon: "BriefcaseBusiness" as const, count: unassigned ?? null, tone: "waiting" as const }] : []),
     { label: "Клиент ждёт новостей", subtitle: "Нет обновлений по делу", href: "/staff/cases/stale", icon: "Bell", count: stale, tone: "waiting" },
   ];
-  return <div className="staff-today">
+  return <div className="staff-today" data-admin={admin}>
     <header><p>{date}</p><h1>Сегодня</h1></header>
     <section><h2>Требует внимания</h2>
       <ul>{queues.map((item) => <li key={item.href}>

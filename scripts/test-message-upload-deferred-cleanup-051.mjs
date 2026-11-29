@@ -1,3 +1,4 @@
+import { trustedRequestOrigin } from "../lib/request-origin.ts";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -58,6 +59,7 @@ function routeFor(state, form) {
       sha256: createHash("sha256").update(bytes).digest("hex"), bytes };
   };
   const dependencies = {
+    "../../../lib/request-origin": { trustedRequestOrigin },
     "node:crypto": { randomUUID },
     "../../../lib/document-files": { checkDocumentFile: checked,
       storageAdmin: () => ({ storage: { from: () => bucket }, from: () => { throw new Error("unsafe reference check"); } }) },
@@ -72,7 +74,7 @@ function routeFor(state, form) {
       assert(Object.hasOwn(dependencies, name), `unexpected import ${name}`);
       return dependencies[name];
     },
-    Buffer, Blob, File, Request, Response, URL, process: { env: { APP_ORIGIN: origin } },
+    Buffer, Blob, File, Request, Response, URL, process: { env: { APP_ORIGIN: state.configuredOrigin ?? origin, NODE_ENV: state.environment } },
   }, { filename: "message-attachments/route.ts" });
   return routeModule.exports.POST;
 }
@@ -87,8 +89,9 @@ async function run(options) {
   form.append("files", new File(["first"], "first.pdf"));
   form.append("files", new File(["second"], "second.pdf"));
   const post = routeFor(state, form);
-  const response = await post(new Request(`${origin}/api/message-attachments`, {
-    method: "POST", headers: { origin, accept: "application/json" },
+  const requestOrigin = options?.requestOrigin ?? origin;
+  const response = await post(new Request(`${requestOrigin}/api/message-attachments`, {
+    method: "POST", headers: { origin: requestOrigin, accept: "application/json" },
   }));
   return { response, state };
 }
@@ -112,3 +115,12 @@ for (const [options, expectedStatus, expectedObjects] of [
   }
 }
 console.log("OK message route defers all failure cleanup and preserves late-commit objects");
+
+for (const requestOrigin of ["http://localhost:3000", "http://127.0.0.1:3000"]) {
+  const { response } = await run({ requestOrigin, configuredOrigin: "http://localhost:3000", environment: "development" });
+  assert.equal(response.status, 200, `Message and attachment submission via ${requestOrigin}`);
+}
+const rejected = await run({ requestOrigin: "http://127.0.0.1:3000", configuredOrigin: "http://localhost:3000", environment: "production" });
+assert.equal(rejected.response.status, 403);
+assert.equal(rejected.state.caseReads, 0);
+console.log("OK local chat submissions support loopback aliases; production rejects unconfigured origins");

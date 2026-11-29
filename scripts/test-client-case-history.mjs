@@ -61,7 +61,7 @@ function load(filename) {
   }).outputText;
   const require = specifier => {
     if (specifier === 'next/link') return { default: ({ children, ...props }) => React.createElement('a', props, children) };
-    if (specifier.endsWith('/client-language-server')) return { getClientLanguage: async () => 'ru' };
+    if (specifier.endsWith('/client-language-server')) return { getClientLanguage: async () => 'ru', getUiText: async () => text => text };
     if (specifier === './actions' || specifier.endsWith('/notifications/actions')) return {};
     if (specifier.endsWith('/client-case')) return {
       requireClientCase: async id => {

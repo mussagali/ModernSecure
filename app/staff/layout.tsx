@@ -1,3 +1,4 @@
+import { UiLanguage } from "../../components/UiLanguage";
 import { StaffReferenceShell } from "../../components/StaffReferenceShell";
 import { MobilePush } from "../../components/MobilePush";
 import { StaffUnreadCaseProvider } from "../../components/StaffUnreadCaseProvider";
@@ -21,5 +22,5 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   const unreadCaseCount = unreadCases.error ? null : Number(unreadCases.data ?? 0);
   const pendingCount = pendingAccounts?.error ? 0 : Number(pendingAccounts?.data?.total_count ?? 0);
   const roleLabel = staff.role === "admin" ? (staff.is_primary_admin ? "Главный администратор" : "Администратор") : staff.role === "manager" ? "Менеджер" : "Юрист";
-  return <StaffUnreadCaseProvider initialCount={unreadCaseCount}><StaffReferenceShell role={staff.role} name={staff.display_name} roleLabel={roleLabel} unreadCount={unreadCount} pendingCount={pendingCount}>{children}<MobilePush /></StaffReferenceShell></StaffUnreadCaseProvider>;
+  return <UiLanguage language="ru"><StaffUnreadCaseProvider initialCount={unreadCaseCount}><StaffReferenceShell role={staff.role} name={staff.display_name} roleLabel={roleLabel} unreadCount={unreadCount} pendingCount={pendingCount}>{children}<MobilePush /></StaffReferenceShell></StaffUnreadCaseProvider></UiLanguage>;
 }

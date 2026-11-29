@@ -1,3 +1,4 @@
+import { trustedRequestOrigin } from "../../../lib/request-origin";
 import { checkDocumentFile, MAX_UPLOAD_BYTES, storageAdmin, type DocumentBatch } from "../../../lib/document-files";
 import { createClient } from "../../../lib/supabase/server";
 
@@ -36,13 +37,14 @@ async function boundedFormData(request: Request) {
   return new Response(body, { headers: { "content-type": contentType } }).formData();
 }
 
-function returnTo(caseId: string, view: string, parameter: string) {
+function returnTo(requestOrigin: string, caseId: string, view: string, parameter: string) {
   const route = view === "staff" ? `/staff/cases/${caseId}/documents` : `/account/cases/${caseId}/documents`;
-  return new URL(`${route}?${parameter}`, process.env.APP_ORIGIN!);
+  return new URL(`${route}?${parameter}`, requestOrigin);
 }
 
 export async function POST(request: Request) {
-  if (!process.env.APP_ORIGIN || request.headers.get("origin") !== process.env.APP_ORIGIN) {
+  const requestOrigin = trustedRequestOrigin(request, process.env.APP_ORIGIN, process.env.NODE_ENV);
+  if (!requestOrigin) {
     return new Response("Invalid origin", { status: 403 });
   }
   const contentLength = request.headers.get("content-length");
@@ -52,7 +54,7 @@ export async function POST(request: Request) {
 
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
-  if (!auth?.claims?.sub) return Response.redirect(new URL("/login", process.env.APP_ORIGIN), 303);
+  if (!auth?.claims?.sub) return Response.redirect(new URL("/login", requestOrigin), 303);
   const admin = storageAdmin();
   if (!admin) return new Response("Document storage is not configured", { status: 503 });
 
@@ -75,54 +77,54 @@ export async function POST(request: Request) {
   }
   const files = form.getAll("files");
   if (files.length < 1 || files.length > 10 || files.some((file) => !(file instanceof File))) {
-    return Response.redirect(returnTo(caseId, view, "uploadError=invalid"), 303);
+    return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=invalid"), 303);
   }
   const incoming = files as File[];
   if (incoming.reduce((size, file) => size + file.size, 0) > MAX_UPLOAD_BYTES) {
-    return Response.redirect(returnTo(caseId, view, "uploadError=size"), 303);
+    return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=size"), 303);
   }
   let checked;
   try { checked = await Promise.all(incoming.map(checkDocumentFile)); }
-  catch { return Response.redirect(returnTo(caseId, view, "uploadError=type"), 303); }
+  catch { return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=type"), 303); }
 
   const metadata = checked.map(({ name, mime, size, sha256 }) => ({ name, mime, size, sha256 }));
   const { data, error } = await supabase.rpc("resume_or_begin_document_upload", {
     p_request_id: requestId, p_idempotency_key: key, p_files: metadata,
   });
-  if (error || !data) return Response.redirect(returnTo(caseId, view, "uploadError=prepare"), 303);
+  if (error || !data) return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=prepare"), 303);
   const batch = data as DocumentBatch;
   if (!uuidPattern.test(batch.session_id) || !Array.isArray(batch.files) || batch.files.length !== checked.length) {
-    return Response.redirect(returnTo(caseId, view, "uploadError=prepare"), 303);
+    return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=prepare"), 303);
   }
-  if (batch.status === "completed") return Response.redirect(returnTo(caseId, view, "uploaded=1"), 303);
+  if (batch.status === "completed") return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploaded=1"), 303);
   for (const [index, file] of checked.entries()) {
     const destination = batch.files[index];
     if (destination.sha256 !== file.sha256 || destination.size !== file.size || destination.mime !== file.mime
       || destination.name !== file.name || !uuidPattern.test(destination.id)
       || destination.path !== `${caseId}/${requestId}/${batch.session_id}/${destination.id}`) {
-      return Response.redirect(returnTo(caseId, view, "uploadError=prepare"), 303);
+      return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=prepare"), 303);
     }
     const { data: allowed, error: allowError } = await supabase.rpc("authorize_document_file_upload", {
       p_session_id: batch.session_id, p_file_id: destination.id,
     });
     if (allowError || !allowed || allowed.path !== destination.path) {
-      return Response.redirect(returnTo(caseId, view, "uploadError=access"), 303);
+      return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=access"), 303);
     }
     const { error: uploadError } = await admin.storage.from("modernsecure-files")
       .upload(destination.path, file.bytes, { contentType: file.mime, upsert: true, cacheControl: "0" });
-    if (uploadError) return Response.redirect(returnTo(caseId, view, "uploadError=storage"), 303);
+    if (uploadError) return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=storage"), 303);
     const { data: stillAllowed, error: stillAllowedError } = await supabase.rpc("authorize_document_file_upload", {
       p_session_id: batch.session_id, p_file_id: destination.id,
     });
     if (stillAllowedError || !stillAllowed || stillAllowed.path !== destination.path) {
-      return Response.redirect(returnTo(caseId, view, "uploadError=access"), 303);
+      return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=access"), 303);
     }
     const { error: verifyError } = await admin.rpc("server_verify_document_file", {
       p_session_id: batch.session_id, p_file_id: destination.id, p_sha256: file.sha256,
     });
-    if (verifyError) return Response.redirect(returnTo(caseId, view, "uploadError=finish"), 303);
+    if (verifyError) return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=finish"), 303);
   }
   const { error: completeError } = await supabase.rpc("complete_document_upload", { p_session_id: batch.session_id });
-  if (completeError) return Response.redirect(returnTo(caseId, view, "uploadError=finish"), 303);
-  return Response.redirect(returnTo(caseId, view, "uploaded=1"), 303);
+  if (completeError) return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploadError=finish"), 303);
+  return Response.redirect(returnTo(requestOrigin!, caseId, view, "uploaded=1"), 303);
 }

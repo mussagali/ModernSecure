@@ -1,4 +1,5 @@
 import { AccountHeader } from "../../../../components/AccountHeader";
+import { getUiText } from "../../../../lib/client-language-server";
 import Link from "next/link";
 import { CaseTabs } from "../../../../components/CaseTabs";
 import { requireClientCase } from "../../../../lib/client-case";
@@ -6,6 +7,8 @@ import { clientLabel, clientText } from "../../../../lib/client-language";
 import { getClientLanguage } from "../../../../lib/client-language-server";
 
 export default async function ClientCaseLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
+  const tr = await getUiText();
+
   const { id } = await params;
   const { supabase, userId, clientId, item } = await requireClientCase(id);
   const [{ count: unreadCount }, { data: caseChoices, error: choicesError }, language] = await Promise.all([
@@ -15,7 +18,7 @@ export default async function ClientCaseLayout({ children, params }: { children:
       .eq("client_id", clientId).order("updated_at", { ascending: false }).order("id").limit(8),
     getClientLanguage(),
   ]);
-  if (choicesError) throw new Error("Не удалось загрузить список дел");
+  if (choicesError) throw new Error(tr("Не удалось загрузить список дел"));
   const root = `/account/cases/${id}`;
   const t = (ru: string, kk: string) => clientText(language, ru, kk);
   return <main className="account-page">

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getUiText } from "../../../../../lib/client-language-server";
 import Link from "next/link";
 import { ClientPaymentSummary } from "../../../../../components/ClientPaymentSummary";
 import { DirectUploadForm } from "../../../../../components/DirectUploadForm";
@@ -11,6 +12,8 @@ import { formatKzt, toKztCents } from "../../../../../lib/money";
 import { installmentPaidAmounts, paymentSchedule } from "../../../../../lib/payment-summary";
 
 export default async function ClientPayments({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ receiptUploaded?: string; receiptError?: string; contract?: string }> }) {
+  const tr = await getUiText();
+
   const { id } = await params;
   const { supabase, item } = await requireClientCase(id);
   const [query, language, scheduleResult, paymentsResult, contractsResult, receiptsResult, contactResult, allocationsResult] = await Promise.all([
@@ -22,7 +25,7 @@ export default async function ClientPayments({ params, searchParams }: { params:
     supabase.from("contact_settings").select("payment_details").eq("id", true).maybeSingle(),
     supabase.from("payment_allocations").select("payment_id, schedule_id, amount_kzt").eq("case_id", id),
   ]);
-  if ([scheduleResult, paymentsResult, contractsResult, receiptsResult, contactResult, allocationsResult].some((result) => result.error)) throw new Error("Не удалось загрузить оплаты");
+  if ([scheduleResult, paymentsResult, contractsResult, receiptsResult, contactResult, allocationsResult].some((result) => result.error)) throw new Error(tr("Не удалось загрузить оплаты"));
   const t = (ru: string, kk: string) => clientText(language, ru, kk);
   const date = (value: string) => clientDate(value, language);
   const rows = scheduleResult.data ?? [];
