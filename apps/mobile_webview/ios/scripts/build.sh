@@ -18,6 +18,10 @@ if [[ "${SDK_VERSION%%.*}" -lt 26 ]]; then
   echo 'An iOS 26 SDK or later is required for App Store uploads.' >&2
   exit 1
 fi
+if [[ "$MODE" == archive && "${SDK_VERSION%%.*}" -lt 27 ]]; then
+  echo 'Release archives require iOS 27 SDK or later to avoid Apple ITMS-90725.' >&2
+  exit 1
+fi
 VERSION="${IOS_VERSION:-1.0.1}"
 BUILD_NUMBER="${IOS_BUILD_NUMBER:-4}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid IOS_VERSION' >&2; exit 1; }

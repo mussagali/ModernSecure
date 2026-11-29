@@ -15,7 +15,7 @@ on:
       version:
         description: App version
         required: true
-        default: '1.0.1'
+        default: '1.0.2'
       build_number:
         description: Unique increasing build number in App Store Connect
         required: true
@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   archive:
-    runs-on: macos-15
+    runs-on: xcode-27
     environment: app-store
     timeout-minutes: 45
     env:
@@ -57,9 +57,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          XCODE_PATH="$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' ! -iname '*beta*' ! -iname '*RC*' | sort -V | tail -n 1)"
+          XCODE_PATH="$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' ! -iname '*beta*' ! -iname '*RC*' | sort -V | tail -n 1)"
           test -n "$XCODE_PATH"
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
           command -v xcodegen || brew install xcodegen
       - name: Verify existing app and build number (read only)
         env:
@@ -91,6 +93,7 @@ jobs:
             apps/mobile_webview/ios/build/export/*.ipa
             apps/mobile_webview/ios/build/*.xcarchive/dSYMs
             apps/mobile_webview/ios/build/store-status.json
+            apps/mobile_webview/ios/build/altool-*.log
           if-no-files-found: error
           retention-days: 7
       - name: Remove runner signing material
