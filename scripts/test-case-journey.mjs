@@ -61,13 +61,30 @@ try {
   await assert.rejects(as(1,'select public.admin_publish_service_version($1,$2,$3,$4::jsonb)',[service,version,['Intake'],documents]),/changed by another user/);
   assert.equal(await scalar(4,'select service_version_id from public.cases where id=$1',[caseId]),version);
   const stages=(await as(3,'select id,position from public.stage_templates where version_id=$1 order by position',[version])).rows;
+  const newsDeadline=async()=>scalar(3,'select public.staff_case_update_deadline($1)',[caseId]);
+  const originalDeadline=(await newsDeadline()).next_update_due_at;
+  const customDeadline=new Date(Date.now()+2*86400000).toISOString();
+  await assert.rejects(as(2,'select public.staff_set_case_update_deadline($1,$2,$3)',[caseId,originalDeadline,customDeadline]),/Not authorized/);
+  await scalar(3,'select public.staff_set_case_update_deadline($1,$2,$3)',[caseId,originalDeadline,customDeadline]);
+  assert.equal((await newsDeadline()).has_override,true);
+  await assert.rejects(as(3,'select public.staff_set_case_update_deadline($1,$2,$3)',[caseId,originalDeadline,customDeadline]),/deadline changed/);
+  await assert.rejects(as(6,'select public.staff_case_update_deadline($1)',[caseId]),/Not authorized/);
   await assert.rejects(as(2,'select public.staff_change_case_stage($1,$2,$3,$4)',[caseId,stages[0].id,stages[1].id,'Wrong actor']),/Not authorized/);
   await scalar(3,'select public.staff_change_case_stage($1,$2,$3,$4)',[caseId,stages[0].id,stages[1].id,'Preparing application']);
+  assert.equal((await newsDeadline()).has_override,false);
   await assert.rejects(as(3,'select public.staff_change_case_stage($1,$2,$3,$4)',[caseId,stages[0].id,stages[2].id,'Stale view']),/changed by another user/);
   await assert.rejects(as(3,'select public.staff_change_case_stage($1,$2,$3,$4)',[caseId,stages[1].id,stages[0].id,'Rollback']),/Rollback reason/);
   await scalar(3,'select public.staff_change_case_stage($1,$2,$3,$4,$5)',[caseId,stages[1].id,stages[0].id,'More documents needed','Internal diagnostic reason']);
   await assert.rejects(as(4,'select change_reason from public.case_stage_events where case_id=$1',[caseId]),/permission denied/);
   await assert.rejects(as(4,'select public.staff_case_stage_events($1)',[caseId]),/Not authorized/);
+  const stagesInChat=(await as(4,"select id,body,created_at::text from public.case_message_page($1,null,null,5) where event_kind='stage_published'",[caseId])).rows;
+  assert.equal(stagesInChat.length,2);
+  assert.ok(stagesInChat.some(row=>row.body.includes('Preparing application')));
+  assert.ok(stagesInChat.every(row=>!row.body.includes('Internal diagnostic reason')));
+  assert.equal(await scalar(4,"select count(*)::int from public.notifications where case_id=$1 and kind='stage'",[caseId]),2);
+  assert.equal(await scalar(4,'select public.case_unread_message_count($1)',[caseId]),2);
+  assert.equal(await scalar(1,'select public.staff_unread_case_count()'),0);
+  await assert.rejects(as(6,'select * from public.case_message_page($1,null,null,5)',[caseId]),/Not authorized/);
   pass('Service-version publishing/conflicts; old cases retain original version; stage transitions/conflicts/rollback and internal-reason privacy');
 
   const answer=await scalar(3,"select public.staff_create_task($1,'answer','Confirm facts','Confirm the address',now()+interval '2 days')",[caseId]);
@@ -132,6 +149,8 @@ try {
   for(const file of corrected.files) await scalar(3,'select public.staff_review_document_file($1,true,null)',[file.id]);
   const uploadTask=await scalar(3,"select public.staff_create_task($1,'upload_document','Additional evidence','Upload the full document',null)",[caseId]);
   const uploadRequest=await scalar(4,'select document_request_id from public.tasks where id=$1',[uploadTask]);
+  assert.equal(await scalar(4,"select count(*)::int from public.messages where case_id=$1 and event_kind='document_requested' and event_target_id=$2",[caseId,uploadRequest]),1);
+  assert.equal(await scalar(4,"select count(*)::int from public.messages where case_id=$1 and event_kind='document_returned' and event_target_id=$2",[caseId,required]),1);
   const batch=await upload(uploadRequest,'journey-evidence-one',2);
   assert.equal(await scalar(4,'select status from public.tasks where id=$1',[uploadTask]),'response_sent');
   await scalar(3,'select public.staff_review_document_file($1,true,null)',[batch.files[0].id]);
@@ -142,12 +161,46 @@ try {
   const optionalBatch=await upload(optional,'journey-optional-pending');
   const worklist=async(id,status='all') => (await as(1,"select * from public.staff_case_worklist('', $1) where case_id=$2",[status,id])).rows[0];
   assert.equal(Number((await worklist(caseId)).review_count),1);
+  assert.equal(Number((await worklist(caseId)).unread_count),0);
   pass('Upload RPC sequence with simulated storage; multi-page return/correction; latest-version closure gate; upload-task synchronization');
 
+  const chatRequest=await scalar(3,"select public.staff_create_document_request($1,'Chat evidence',null,false,null)",[caseId]);
+  const attachmentId=uid(120);
+  const attachmentKey=uid(121);
+  const attachmentPath=`messages/${caseId}/${uid(4)}/${attachmentKey}/${attachmentId}`;
+  await db.query("insert into storage.objects(bucket_id,name,metadata) values('modernsecure-files',$1,$2::jsonb)",[attachmentPath,JSON.stringify({size:8,mimetype:'application/pdf'})]);
+  await scalar(4,'select public.post_case_message_with_attachments($1,$2,$3,$4::jsonb)',[
+    caseId,'Evidence attached',attachmentKey,JSON.stringify([{id:attachmentId,path:attachmentPath,name:'evidence.pdf',mime:'application/pdf',size:8,sha256:'a'.repeat(64)}]),
+  ]);
+  assert.equal(await scalar(3,'select count(*)::int from public.staff_case_unlinked_attachments($1)',[caseId]),1);
+  await assert.rejects(as(5,'select public.staff_link_chat_attachment($1,$2,$3)',[caseId,attachmentId,chatRequest]),/Not authorized/);
+  const linkedFile=await scalar(3,'select public.staff_link_chat_attachment($1,$2,$3)',[caseId,attachmentId,chatRequest]);
+  assert.equal(await scalar(3,'select public.staff_link_chat_attachment($1,$2,$3)',[caseId,attachmentId,chatRequest]),linkedFile);
+  assert.equal(await scalar(3,'select count(*)::int from public.staff_case_unlinked_attachments($1)',[caseId]),0);
+  assert.equal(await scalar(4,'select status from public.document_files where id=$1',[linkedFile]),'under_review');
+  await scalar(3,'select public.staff_review_document_file($1,true,null)',[linkedFile]);
+  assert.equal(await scalar(4,'select status from public.document_files where id=$1',[linkedFile]),'accepted');
+  pass('Unbound chat attachment enters the case queue, links once and requires authorized document review');
+
+  await scalar(4,'select public.mark_case_messages_read($1)',[caseId]);
   const clientMessage=await scalar(4,'select public.post_case_message($1,$2,$3)',[caseId,'I supplied every page','journey-client-message']);
   assert.equal(await scalar(4,'select public.post_case_message($1,$2,$3)',[caseId,'I supplied every page','journey-client-message']),clientMessage);
   await assert.rejects(as(4,'select public.post_case_message($1,$2,$3)',[caseId,'Changed retry','journey-client-message']),/key cannot be reused/);
   const staffMessage=await scalar(3,'select public.post_case_message($1,$2,$3)',[caseId,'Thank you, reviewing now','journey-lawyer-message']);
+  const beforeReconnect=stagesInChat.at(-1);
+  const caughtUp=[];
+  let cursor=beforeReconnect;
+  while (true) {
+    const result=await as(4,'select id,event_kind,created_at::text from public.case_messages_after($1,$2,$3,2)',[caseId,cursor.created_at,cursor.id]);
+    caughtUp.push(...result.rows);
+    cursor=result.rows.at(-1) ?? cursor;
+    if (result.rows.length < 2) break;
+  }
+  assert.equal(new Set(caughtUp.map(row=>row.id)).size,caughtUp.length);
+  assert.equal(caughtUp.at(-1).id,staffMessage);
+  assert.ok(caughtUp.some(row=>row.id===clientMessage));
+  assert.ok(caughtUp.some(row=>row.event_kind==='document_requested'));
+  await assert.rejects(as(6,'select * from public.case_messages_after($1,null,null,2)',[caseId]),/Not authorized/);
   assert.equal(await scalar(4,'select public.case_unread_message_count($1)',[caseId]),1);
   await scalar(4,'select public.mark_case_messages_seen($1,$2)',[caseId,staffMessage]);
   assert.equal(await scalar(4,'select public.case_unread_message_count($1)',[caseId]),0);
@@ -160,7 +213,7 @@ try {
   await scalar(3,'select public.staff_close_case($1,$2)',[caseId,'Application resolved successfully']);
   assert.equal(await scalar(4,'select status from public.cases where id=$1',[caseId]),'closed');
   assert.equal(await scalar(4,'select status from public.tasks where id=$1',[pending]),'cancelled');
-  assert.equal(await scalar(4,'select count(*)::int from public.messages where case_id=$1',[caseId]),2);
+  assert.equal(await scalar(4,'select count(*)::int from public.messages where case_id=$1 and event_kind is null',[caseId]),3);
   assert.equal(Number((await worklist(caseId)).review_count),0,'Closed optional uploads must not remain actionable reviews');
   assert.equal(await scalar(4,'select status from public.document_files where id=$1',[optionalBatch.files[0].id]),'under_review','Archive remains readable with original file status');
   await assert.rejects(as(3,'select public.staff_review_document_file($1,true,null)',[optionalBatch.files[0].id]),/no longer active/);

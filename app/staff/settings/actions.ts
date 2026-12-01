@@ -64,3 +64,12 @@ export async function saveStaleCaseDays(formData: FormData) {
   if (error) redirect("/staff/settings?error=stale");
   redirect("/staff/settings?staleSaved=1");
 }
+
+export async function setBankInvoices(formData: FormData) {
+  const { supabase } = await requireStaff(["admin"]);
+  const enabled = formData.get("enabled");
+  if (enabled !== "yes" && enabled !== "no") redirect("/staff/settings?error=invalid");
+  const { error } = await supabase.rpc("admin_set_bank_invoices", { p_enabled: enabled === "yes" });
+  if (error) redirect("/staff/settings?error=invoices");
+  redirect("/staff/settings?invoicesSaved=1");
+}

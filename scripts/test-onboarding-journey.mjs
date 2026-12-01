@@ -275,6 +275,18 @@ try {
   await requireAccountApproval(fixtureClient());
   const clientCard = (await as(10, 'select id from public.clients where user_id=$1', [uid(10)])).rows[0].id;
   assert.ok(clientCard);
+  const { setClientLanguage } = load('app/account/language.ts');
+  const { getClientLanguage } = load('lib/client-language-server.ts');
+  assert.equal(await getClientLanguage(), 'ru');
+  await setClientLanguage(form({ language: 'kk' }));
+  assert.equal(await getClientLanguage(), 'kk');
+  assert.deepEqual((await as(10, 'select user_id, locale from public.profiles')).rows, [{ user_id: uid(10), locale: 'kk' }]);
+  await assert.rejects(as(10, "select public.update_client_locale('en')"), /Invalid locale/);
+  await assert.rejects(as(3, "select public.update_client_locale('kk')"), /Not authorized/);
+  session = { n: null, aal: 'aal1' };
+  assert.equal(await getClientLanguage(), 'ru');
+  session = { n: 10, aal: 'aal1' };
+  assert.equal(await getClientLanguage(), 'kk');
   await assert.rejects(as(1, "select public.admin_approve_account($1,'lawyer','Duplicate')", [uid(10)]), /Account already assigned/);
   assert.equal((await db.query("select count(*)::int as n from public.audit_events where entity_type='account' and action='approved'")).rows[0].n, 1);
   record('ordinary-approval-client-refresh', 'Ordinary admin approves once; client gains only client workspace on a fresh status check; audit is recorded.', 'Executed actual ordinary-admin approval Server Action: redirect preserves pending page, linked client card, pending page redirects to /account on next request, duplicate cross-role approval rejected, one account approval audit event.', ['app/staff/actions.ts', 'app/awaiting-approval/page.tsx', 'lib/workspace-destination.ts']);

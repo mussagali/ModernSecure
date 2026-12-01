@@ -173,7 +173,7 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         guard action.targetFrame?.isMainFrame != false else { decisionHandler(.allow); return }
         if ownOrigin(action.request.url) {
             let path = action.request.url?.path ?? ""
-            if path.range(of: "^/api/(document-files|contracts|payment-receipts|message-attachments|staff-message-attachments)/[0-9a-fA-F-]{36}$", options: .regularExpression) != nil {
+            if path.range(of: "^/api/(document-files|contracts|payment-receipts|bank-invoices|message-attachments|staff-message-attachments)/[0-9a-fA-F-]{36}$", options: .regularExpression) != nil {
                 web.startDownload(using: action.request) { [weak self] download in download.delegate = self }
                 decisionHandler(.cancel)
             } else if action.shouldPerformDownload { decisionHandler(.download) }

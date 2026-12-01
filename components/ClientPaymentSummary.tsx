@@ -1,14 +1,16 @@
 import Link from "next/link";
+import { randomUUID } from "node:crypto";
 import { clientDate, clientText, paymentDaysUntil, type ClientLanguage } from "../lib/client-language";
 import { formatKzt } from "../lib/money";
 import { ClientPaymentSheet } from "./ClientPaymentSheet";
 
-export function ClientPaymentSummary({ language, schedule, details, scheduleHref, suspended }: {
+export function ClientPaymentSummary({ language, schedule, details, scheduleHref, suspended, invoiceCaseId }: {
   language: ClientLanguage;
-  schedule: { next?: { remaining: bigint; due_on: string; position: number }; paid: bigint; total: bigint; count: number; paidCount: number };
+  schedule: { next?: { id?: string; contract_id?: string | null; updated_at?: string; remaining: bigint; due_on: string; position: number }; paid: bigint; total: bigint; count: number; paidCount: number };
   details?: string | null;
   scheduleHref?: string;
   suspended?: boolean;
+  invoiceCaseId?: string;
 }) {
   const t = (ru: string, kk: string) => clientText(language, ru, kk);
   const { next, paid, total, count, paidCount } = schedule;
@@ -35,6 +37,8 @@ export function ClientPaymentSummary({ language, schedule, details, scheduleHref
       )}</span>}
     </div>}
     {next && !suspended && <ClientPaymentSheet language={language} amount={formatKzt(next.remaining)} subtitle={`${parts} · ${due}`} details={details}
+      invoice={invoiceCaseId && next.id && next.contract_id && next.updated_at ? { caseId: invoiceCaseId,
+        installmentId: next.id, version: next.updated_at, amountMinor: String(next.remaining), key: randomUUID() } : undefined}
       label={scheduleHref ? t(`Оплатить ${formatKzt(next.remaining)}`, `${formatKzt(next.remaining)} төлеу`) : t("Оплатить", "Төлеу")} />}
   </section>;
 }

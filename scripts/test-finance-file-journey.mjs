@@ -71,6 +71,10 @@ function clientAdapter(user, state = {}) {
     },
     async rpc(name, args) {
       state.calls?.push({ name, args });
+      if (name === 'case_bank_invoice_list' || name === 'case_message_authors') {
+        try { return { data: (await as(user, `select * from public.${name}($1)`, [args.p_case_id])).rows, error: null }; }
+        catch (error) { return { data: null, error }; }
+      }
       try { return { data: normalize(await rpc(user, name, args)), error: null }; }
       catch (error) { return { data: null, error }; }
     },
@@ -125,7 +129,7 @@ function loader(overrides = {}, environment = {}) {
     };
     vm.runInNewContext(source, { module: mod, exports: mod.exports, require,
       Buffer, Blob, File, FormData, Request, Response, URL, console,
-      process: { env: { APP_ORIGIN: 'https://local.invalid', SUPABASE_SECRET_KEY: 'LOCAL_MOCK_ONLY', ...environment } },
+      process: { cwd: () => root, env: { APP_ORIGIN: 'https://local.invalid', SUPABASE_SECRET_KEY: 'LOCAL_MOCK_ONLY', ...environment } },
     }, { filename: full });
     return mod.exports;
   }
@@ -266,6 +270,7 @@ try {
     const args = { p_case_id: caseId, p_amount_kzt: 700, p_paid_on: '2026-10-01', p_reference: 'BANK-FQA-700', p_client_note: null, p_idempotency_key: paymentKey, p_receipt_id: receiptId };
     paymentId = await rpc(finance, 'staff_record_payment', args);
     assert.equal(await rpc(finance, 'staff_record_payment', args), paymentId);
+    assert.equal((await as(client, "select count(*)::int as count from public.messages where case_id=$1 and event_kind='payment_confirmed' and event_target_id=$2", [caseId, paymentId])).rows[0].count, 1);
     await assert.rejects(rpc(finance, 'staff_record_payment', { ...args, p_amount_kzt: 701 }), /key cannot be reused/);
     await assert.rejects(rpc(finance, 'staff_record_payment', { ...args, p_receipt_id: null, p_idempotency_key: randomUUID() }), /unique constraint/);
     const allocation = (await as(client, 'select schedule_id,amount_kzt from public.payment_allocations order by amount_kzt desc')).rows;
@@ -273,18 +278,51 @@ try {
     return { allocated: allocation };
   });
 
-  await check('Staff payment overview shows only outstanding balances in the Almaty calendar', async () => {
+  await check('Staff payment overview and queues share outstanding balances and Almaty calendar dates', async () => {
     const summary = async (user) => (await as(user, 'select * from public.staff_payment_overview()')).rows.map((row) => Object.values(row).map(Number));
+    const queue = async (period, clientId = null, page = 1, actor = owner) =>
+      (await as(actor, 'select public.staff_payment_queue($1,$2,$3) as data', [period, clientId, page])).rows[0].data;
     const original = (await db.query('select due_on::text from public.payment_schedule where id=$1', [scheduleB])).rows[0].due_on;
     const setRelativeDate = (offset) => db.query("update public.payment_schedule set due_on=(now() at time zone 'Asia/Almaty')::date+$2::int where id=$1", [scheduleB, offset]);
+    const { weekday, clientId } = (await db.query(`select extract(isodow from now() at time zone 'Asia/Almaty')::int as weekday,
+      client_id as "clientId" from public.cases where id=$1`, [caseId])).rows[0];
     try {
-      await setRelativeDate(-1);
+      await setRelativeDate(-weekday);
       assert.deepEqual(await summary(owner), [[300, 1, 0, 0]]);
+      const overdue = await queue('overdue');
+      assert.equal(overdue.total_count, 1);
+      assert.equal(overdue.items[0].client_id, clientId);
+      assert.equal(Number(overdue.items[0].balance), 300);
+      assert.equal(overdue.items[0].installment_id, null);
+      assert.equal((await queue('overdue', clientId)).items[0].installment_id, scheduleB);
+      const paymentsPage = appLoader(owner, {
+        [path.join(root, 'lib/staff')]: {
+          requireStaff: async (roles) => {
+            assert.equal(roles.join(','), 'admin');
+            return { supabase: clientAdapter(owner), staff: { role: 'admin' } };
+          },
+        },
+      })('app/staff/payments/page.tsx').default;
+      const overduePage = await paymentsPage({ searchParams: Promise.resolve({ period: 'overdue' }) });
+      assert.ok(nodes(overduePage, (node) => node.props?.href === `/staff/payments?period=overdue&client=${clientId}`).length);
+      const clientPage = await paymentsPage({ searchParams: Promise.resolve({ period: 'overdue', client: clientId }) });
+      assert.ok(nodes(clientPage, (node) => node.props?.href === `/staff/cases/${caseId}/payments#installment-${scheduleB}`).length);
+      assert.deepEqual(await queue('overdue', null, 2), { total_count: 1, items: [] });
+      assert.deepEqual(await queue('week'), { total_count: 0, items: [] });
       assert.deepEqual(await summary(client), [[0, 0, 0, 0]]);
       assert.deepEqual(await summary(lawyer), [[0, 0, 0, 0]]);
       await assert.rejects(as(null, 'select * from public.staff_payment_overview()'), /permission denied/);
+      await assert.rejects(queue('week', null, 1, client), /Not authorized/);
+      await assert.rejects(queue('week', null, 1, lawyer), /Not authorized/);
+      await assert.rejects(queue('week', clientId), /Invalid payment queue/);
+      if (weekday > 1) {
+        await setRelativeDate(1 - weekday);
+        assert.deepEqual(await summary(owner), [[300, 1, 300, 1]]);
+        assert.equal((await queue('week')).items[0].installment_id, scheduleB);
+      }
       await setRelativeDate(0);
       assert.deepEqual(await summary(owner), [[0, 0, 300, 1]]);
+      assert.equal(Number((await queue('week')).items[0].balance), 300);
       await setRelativeDate(7);
       assert.deepEqual(await summary(owner), [[0, 0, 0, 0]]);
     } finally {
@@ -608,6 +646,60 @@ try {
         assert.equal(nodes(more, node => node.props?.className?.includes('client-next-payment')).length, 0);
       }
     } finally { await db.exec('alter table public.cases enable trigger modernsecure_case_end_payment_schedule'); }
+  });
+  await check('Bank invoice PDF keeps the bill separate from confirmed money and accepts partial reconciliation once', async () => {
+    const targetCase = uid(81);
+    await db.query("insert into public.cases(id,case_number,client_id,service_version_id,title) values($1,'FIN-BANK-INVOICE',$2,$3,'Invoice fixture')", [targetCase, card, version]);
+    const file = await localFileUtils.checkDocumentFile(pdf('bank-invoice-contract'));
+    const storagePath = `contracts/${targetCase}/${randomUUID()}.pdf`;
+    await admin.storage.from('modernsecure-files').upload(storagePath, file.bytes, { contentType: file.mime, metadata: { sha256: file.sha256 } });
+    await rpc(owner, 'staff_register_contract', { p_case_id: targetCase, p_contract_number: 'INVOICE-CONTRACT', p_signed_on: null, p_price_kzt: 75000, p_storage_path: storagePath, p_content_sha256: file.sha256, p_size_bytes: file.size });
+    const schedule = await rpc(owner, 'staff_add_payment_installment', { p_case_id: targetCase, p_due_on: '2026-12-05', p_amount_kzt: 75000 });
+    const revision = (await as(owner, 'select updated_at::text from public.payment_schedule where id=$1', [schedule])).rows[0].updated_at;
+    await db.query("insert into public.contact_settings(id,payment_details) values(true,$1) on conflict(id) do update set payment_details=excluded.payment_details", ["Получатель: ТОО Тестовая организация\nБИН: 000000000000\nIBAN: KZ00TEST000000000000\nБанк: тестовый банк"]);
+    const requestData = { caseId: targetCase, installmentId: schedule, version: revision, amountMinor: '7500000', key: randomUUID() };
+    const submit = (overrides = {}, actor = client, origin = 'https://local.invalid') => {
+      const form = new FormData();
+      for (const [name, value] of Object.entries({ ...requestData, ...overrides })) form.set(name, value);
+      return appLoader(actor)('app/api/bank-invoices/route.ts').POST(new Request('https://local.invalid/api/bank-invoices', { method: 'POST', body: form, headers: { origin } }));
+    };
+    assert.match((await submit()).headers.get('location'), /invoiceError=unavailable$/);
+    await assert.rejects(rpc(lawyer, 'admin_set_bank_invoices', { p_enabled: true }), /Not authorized/);
+    await rpc(owner, 'admin_set_bank_invoices', { p_enabled: true });
+    assert.equal((await submit({}, stranger)).status, 404);
+    assert.equal((await submit({}, client, 'https://other.invalid')).status, 403);
+    assert.match((await submit({ amountMinor: '7600000' })).headers.get('location'), /invoiceError=changed$/);
+    const issued = await submit();
+    assert.equal(issued.status, 303);
+    const location = issued.headers.get('location');
+    const invoiceId = location.split('/').at(-1);
+    assert.equal((await submit()).headers.get('location'), location);
+    assert.equal((await as(client, 'select count(*)::int as n from public.payments where case_id=$1', [targetCase])).rows[0].n, 0);
+    const download = actor => appLoader(actor)('app/api/bank-invoices/[id]/route.ts').GET(new Request(location), { params: Promise.resolve({ id: invoiceId }) });
+    assert.equal((await download(stranger)).status, 404);
+    const response = await download(client);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    const invoicePdf = Buffer.from(await response.arrayBuffer());
+    assert.equal(invoicePdf.subarray(0, 5).toString(), '%PDF-');
+    if (process.env.MODERNSECURE_TEST_INVOICE_PDF) writeFileSync(process.env.MODERNSECURE_TEST_INVOICE_PDF, invoicePdf);
+    const paymentArgs = { p_case_id: targetCase, p_invoice_id: invoiceId, p_amount_kzt: 25000, p_paid_on: '2026-10-01',
+      p_reference: 'BANK-INVOICE-PART-A', p_client_note: null, p_idempotency_key: randomUUID() };
+    const invoiceList = async () => (await as(client, 'select * from public.case_bank_invoice_list($1)', [targetCase])).rows;
+    const unrelatedPayment = await rpc(owner, 'staff_record_payment', {
+      p_case_id: targetCase, p_schedule_id: schedule, p_amount_kzt: 1000, p_paid_on: '2026-10-01',
+      p_reference: 'BANK-INVOICE-OTHER', p_client_note: null, p_idempotency_key: randomUUID(),
+    });
+    assert.equal((await invoiceList())[0].valid_for_payment, false, 'A separate confirmed payment changes the payable balance');
+    await rpc(owner, 'staff_void_payment', { p_payment_id: unrelatedPayment, p_reason: 'Incorrect allocation to this installment' });
+    assert.equal((await invoiceList())[0].valid_for_payment, true);
+    await assert.rejects(rpc(client, 'staff_record_bank_invoice_payment', paymentArgs), /Not authorized/);
+    const payment = await rpc(owner, 'staff_record_bank_invoice_payment', paymentArgs);
+    assert.equal(await rpc(owner, 'staff_record_bank_invoice_payment', paymentArgs), payment);
+    assert.deepEqual((await invoiceList()).map((item) => [Number(item.paid_kzt), item.valid_for_payment]), [[25000, true]]);
+    await assert.rejects(rpc(owner, 'staff_record_bank_invoice_payment', { ...paymentArgs, p_amount_kzt: 50001, p_idempotency_key: randomUUID() }), /exceeds invoice balance/);
+    await rpc(owner, 'staff_record_bank_invoice_payment', { ...paymentArgs, p_amount_kzt: 50000, p_reference: 'BANK-INVOICE-PART-B', p_idempotency_key: randomUUID() });
+    assert.deepEqual((await invoiceList()).map((item) => [Number(item.paid_kzt), item.valid_for_payment]), [[75000, false]]);
   });
 } catch (error) {
   report.fatalError = error.message;

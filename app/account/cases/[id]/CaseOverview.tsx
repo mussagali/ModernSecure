@@ -2,8 +2,9 @@ import Link from "next/link";
 import { ClientPaymentSummary } from "../../../../components/ClientPaymentSummary";
 import { NavIcon } from "../../../../components/NavIcon";
 import { ReferenceIcon as Icon } from "../../../../components/ReferenceIcon";
+import { caseChatEventLabel, type CaseChatEventKind } from "../../../../lib/case-chat-event";
 import { requireClientCase } from "../../../../lib/client-case";
-import { clientDate, clientLabel, clientText } from "../../../../lib/client-language";
+import { clientDate, clientLabel, clientStageLabel, clientText } from "../../../../lib/client-language";
 import { getClientLanguage } from "../../../../lib/client-language-server";
 import { clientNextActions } from "../../../../lib/client-next-actions";
 import { documentRequestState, latestDocumentVersion } from "../../../../lib/document-request-state";
@@ -29,12 +30,12 @@ export default async function ClientCaseOverview({ params, home = false }: { par
     home ? Promise.resolve({ data: [], error: null }) : supabase.from("notifications").select("id, title, created_at").eq("case_id", id).eq("recipient_user_id", userId).is("read_at", null).order("created_at", { ascending: false }).limit(5),
     supabase.from("service_template_versions").select("service_id").eq("id", item.service_version_id).maybeSingle(),
     home && item.status === "open" ? Promise.all([
-      supabase.from("payment_schedule").select("id, contract_id, due_on, amount_kzt, cancelled_at").eq("case_id", id).order("due_on").order("id"),
+      supabase.from("payment_schedule").select("id, contract_id, due_on, amount_kzt, cancelled_at, updated_at").eq("case_id", id).order("due_on").order("id"),
       supabase.from("payments").select("id, status").eq("case_id", id).eq("status", "confirmed"),
       supabase.from("payment_allocations").select("payment_id, schedule_id, amount_kzt").eq("case_id", id),
-      supabase.from("contact_settings").select("payment_details").eq("id", true).maybeSingle(),
+      supabase.from("contact_settings").select("payment_details, bank_invoices_enabled").eq("id", true).maybeSingle(),
     ]) : null,
-    home ? supabase.from("messages").select("body, created_at, sender_user_id").eq("case_id", id).neq("sender_user_id", userId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1) : null,
+    home ? supabase.from("messages").select("body, created_at, sender_user_id, event_kind").eq("case_id", id).neq("sender_user_id", userId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1) : null,
   ]);
   if ([stagesResult, eventsResult, suspensionsResult, tasksResult, docsResult, unreadResult, assignmentsResult, contractsResult, noticesResult, versionResult, ...(financial ?? []), latest].some((result) => result?.error) || !versionResult.data) {
     throw new Error("Не удалось загрузить данные дела");
@@ -55,7 +56,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
   const [filesResult, staffResult, authorsResult, service] = await Promise.all([
     requests.length ? supabase.from("document_files").select("id, request_id, version_no, status").in("request_id", requests.map((request) => request.id)).neq("status", "quarantine") : { data: [], error: null },
     staffIds.length ? supabase.from("staff_members").select("user_id, display_name, role").in("user_id", staffIds) : { data: [], error: null },
-    message ? supabase.rpc("case_message_authors", { p_case_id: id }) : { data: [], error: null },
+    message && !message.event_kind ? supabase.rpc("case_message_authors", { p_case_id: id }) : { data: [], error: null },
     supabase.from("service_templates").select("name").eq("id", versionResult.data.service_id).maybeSingle(),
   ]);
   if (filesResult.error || staffResult.error || authorsResult.error || service.error) throw new Error("Не удалось загрузить документы и участников дела");
@@ -71,6 +72,8 @@ export default async function ClientCaseOverview({ params, home = false }: { par
 
   if (home) {
     const author = (authorsResult.data ?? []).find((person: { user_id: string; display_name: string }) => person.user_id === message?.sender_user_id)?.display_name;
+    const preview = message?.event_kind ? caseChatEventLabel(message.event_kind as CaseChatEventKind, language)
+      : message?.body === "Вложение" ? t("Вложение", "Тіркеме") : message?.body;
     return <div className="client-portal-stack">
       {action && <Link className="client-needed" href={linkedDocument(action.href)}>
         <span className="client-round"><Icon name={action.kind === "document" ? "Upload" : "ListChecks"} /></span>
@@ -78,15 +81,16 @@ export default async function ClientCaseOverview({ params, home = false }: { par
       </Link>}
       <section className="client-surface client-case-preview">
         <div className="client-split"><span className="client-subtle">{serviceName}</span>{currentIndex >= 0 && <span className="client-tag">{t(`Этап ${currentIndex + 1} из ${stages.length}`, `Кезең ${currentIndex + 1}/${stages.length}`)}</span>}</div>
-        <h2>{status || (currentStage && label(currentStage.title)) || t("Этап ещё не назначен", "Кезең әлі тағайындалған жоқ")}</h2>
+        <h2>{status || (currentStage && clientStageLabel(language, currentStage.title)) || t("Этап ещё не назначен", "Кезең әлі тағайындалған жоқ")}</h2>
         {item.is_suspended ? suspensionsResult.data?.[0]?.reason_for_client && <p>{suspensionsResult.data[0].reason_for_client}</p> : currentStage?.client_description && <p>{label(currentStage.client_description)}</p>}
         {stages.length > 0 && currentIndex >= 0 && <div className="client-stage-progress" aria-hidden="true">{stages.map((stage, index) => <span key={stage.id} data-state={index < currentIndex ? "done" : index === currentIndex ? "current" : "upcoming"} />)}</div>}
         <Link className="client-card-link" href={root}>{t("Все этапы и документы", "Барлық кезеңдер мен құжаттар")}<NavIcon name="chevron" size={18} /></Link>
       </section>
-      {payment && payment.count > 0 && <ClientPaymentSummary language={language} schedule={payment} details={financial?.[3].data?.payment_details} scheduleHref={`${root}/payments${scheduleQuery}#payment-schedule`} suspended={!active} />}
+      {payment && payment.count > 0 && <ClientPaymentSummary language={language} schedule={payment} details={financial?.[3].data?.payment_details}
+        invoiceCaseId={financial?.[3].data?.bank_invoices_enabled ? id : undefined} scheduleHref={`${root}/payments${scheduleQuery}#payment-schedule`} suspended={!active} />}
       {message && <Link className="client-surface client-message-preview" href={`${root}/messages`}>
         <span className="client-round">{author?.trim().slice(0, 1).toLocaleUpperCase(language) || <Icon name="MessageCircle" />}</span>
-        <span><strong>{author || t("Чат по делу", "Іс бойынша чат")}</strong><small>{message.body === "Вложение" ? t("Вложение", "Тіркеме") : message.body}</small></span>
+        <span><strong>{author || t("Чат по делу", "Іс бойынша чат")}</strong><small>{preview}</small></span>
         <span><small>{clientDate(message.created_at, language, { hour: "2-digit", minute: "2-digit" })}</small>{unread > 0 && <b className="client-unread" aria-label={t(`Непрочитанных: ${unread}`, `Оқылмағаны: ${unread}`)}>{unread > 99 ? "99+" : unread}</b>}</span>
       </Link>}
     </div>;
@@ -128,7 +132,7 @@ export default async function ClientCaseOverview({ params, home = false }: { par
         const started = enteredAt.get(stage.id);
         return <li key={stage.id} data-state={current ? "current" : done ? "done" : "upcoming"} aria-current={current ? "step" : undefined}>
           <span className="client-step" aria-hidden="true">{done ? <Icon name="Check" size={15} /> : index + 1}</span>
-          <div><strong>{label(stage.title)}</strong>
+          <div><strong>{clientStageLabel(language, stage.title)}</strong>
             {current && <span className="client-tag">{t("Сейчас", "Қазір")}</span>}
             {started && done && <time dateTime={started}>{date(started)}</time>}
             {stage.client_description && !done && <p>{label(stage.client_description)}</p>}

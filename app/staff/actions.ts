@@ -140,6 +140,21 @@ export async function changeCaseStage(formData: FormData) {
   redirect(`/staff/cases/${caseId}?updated=1`);
 }
 
+export async function setCaseUpdateDeadline(formData: FormData) {
+  const { supabase } = await requireStaff(["lawyer", "admin"]);
+  const caseId = value(formData, "caseId");
+  if (!uuidPattern.test(caseId)) redirect("/staff/cases?error=invalid");
+  const raw = value(formData, "dueAt");
+  const expected = value(formData, "expectedDueAt");
+  const dueAt = raw ? parseAlmatyDeadline(raw) : null;
+  if ((raw && !dueAt) || !Number.isFinite(Date.parse(expected))) redirect(`/staff/cases/${caseId}?error=update-deadline`);
+  const { error } = await supabase.rpc("staff_set_case_update_deadline", {
+    p_case_id: caseId, p_expected_due_at: expected, p_due_at: dueAt,
+  });
+  if (error) redirect(`/staff/cases/${caseId}?error=update-deadline`);
+  redirect(`/staff/cases/${caseId}?deadlineSaved=1`);
+}
+
 export async function suspendCase(formData: FormData) {
   const { supabase } = await requireStaff(["lawyer", "admin"]);
   const caseId = value(formData, "caseId");
@@ -277,6 +292,22 @@ export async function reopenTemplateDocumentRequest(formData: FormData) {
   const { error } = await supabase.rpc("staff_reopen_template_document_request", { p_request_id: requestId, p_reason: reason });
   if (error) redirect(`/staff/cases/${caseId}/documents?error=restore`);
   redirect(`/staff/cases/${caseId}/documents?restored=1`);
+}
+
+export async function linkChatAttachment(formData: FormData) {
+  const { supabase } = await requireStaff(["lawyer", "admin"]);
+  const caseId = value(formData, "caseId");
+  const attachmentId = value(formData, "attachmentId");
+  const requestId = value(formData, "requestId");
+  if (!uuidPattern.test(caseId)) redirect("/staff/cases?error=invalid");
+  if (!uuidPattern.test(attachmentId) || !uuidPattern.test(requestId)) {
+    redirect(`/staff/cases/${caseId}/documents?error=attachment-link`);
+  }
+  const { error } = await supabase.rpc("staff_link_chat_attachment", {
+    p_case_id: caseId, p_attachment_id: attachmentId, p_request_id: requestId,
+  });
+  if (error) redirect(`/staff/cases/${caseId}/documents?error=attachment-link`);
+  redirect(`/staff/cases/${caseId}/documents?attachmentLinked=1#request-${requestId}`);
 }
 
 export async function reviewDocumentFile(formData: FormData) {

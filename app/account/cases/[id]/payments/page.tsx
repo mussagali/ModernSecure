@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ClientPaymentSummary } from "../../../../../components/ClientPaymentSummary";
 import { DirectUploadForm } from "../../../../../components/DirectUploadForm";
 import { ReferenceIcon as Icon } from "../../../../../components/ReferenceIcon";
+import type { BankInvoiceItem } from "../../../../../lib/bank-invoice-pdf";
 import { requireClientCase } from "../../../../../lib/client-case";
 import { clientDate, clientText, paymentDaysUntil } from "../../../../../lib/client-language";
 import { getClientLanguage } from "../../../../../lib/client-language-server";
@@ -10,19 +11,20 @@ import { canPreviewFile } from "../../../../../lib/file-preview";
 import { formatKzt, toKztCents } from "../../../../../lib/money";
 import { installmentPaidAmounts, paymentSchedule } from "../../../../../lib/payment-summary";
 
-export default async function ClientPayments({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ receiptUploaded?: string; receiptError?: string; contract?: string }> }) {
+export default async function ClientPayments({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ receiptUploaded?: string; receiptError?: string; contract?: string; invoiceError?: string }> }) {
   const { id } = await params;
   const { supabase, item } = await requireClientCase(id);
-  const [query, language, scheduleResult, paymentsResult, contractsResult, receiptsResult, contactResult, allocationsResult] = await Promise.all([
+  const [query, language, scheduleResult, paymentsResult, contractsResult, receiptsResult, contactResult, allocationsResult, invoiceResult] = await Promise.all([
     searchParams, getClientLanguage(),
-    supabase.from("payment_schedule").select("id, contract_id, due_on, amount_kzt, description, cancelled_at, cancellation_reason").eq("case_id", id).order("due_on").order("id"),
+    supabase.from("payment_schedule").select("id, contract_id, due_on, amount_kzt, description, cancelled_at, cancellation_reason, updated_at").eq("case_id", id).order("due_on").order("id"),
     supabase.from("payments").select("id, amount_kzt, paid_on, client_note, status").eq("case_id", id).eq("status", "confirmed").order("paid_on", { ascending: false }),
     supabase.from("contracts").select("id, contract_number, signed_on, price_kzt, version_no").eq("case_id", id).order("version_no", { ascending: false }),
     supabase.from("payment_receipts").select("id, original_name, detected_mime_type, status, review_note, created_at").eq("case_id", id).order("created_at", { ascending: false }),
-    supabase.from("contact_settings").select("payment_details").eq("id", true).maybeSingle(),
+    supabase.from("contact_settings").select("payment_details, bank_invoices_enabled").eq("id", true).maybeSingle(),
     supabase.from("payment_allocations").select("payment_id, schedule_id, amount_kzt").eq("case_id", id),
+    supabase.rpc("case_bank_invoice_list", { p_case_id: id }),
   ]);
-  if ([scheduleResult, paymentsResult, contractsResult, receiptsResult, contactResult, allocationsResult].some((result) => result.error)) throw new Error("Не удалось загрузить оплаты");
+  if ([scheduleResult, paymentsResult, contractsResult, receiptsResult, contactResult, allocationsResult, invoiceResult].some((result) => result.error)) throw new Error("Не удалось загрузить оплаты");
   const t = (ru: string, kk: string) => clientText(language, ru, kk);
   const date = (value: string) => clientDate(value, language);
   const rows = scheduleResult.data ?? [];
@@ -43,6 +45,7 @@ export default async function ClientPayments({ params, searchParams }: { params:
   const archived = item.status !== "open";
   const uploadsReady = Boolean(process.env.SUPABASE_SECRET_KEY);
   const details = contactResult.data?.payment_details;
+  const invoices = (invoiceResult.data ?? []) as BankInvoiceItem[];
 
   return <section className="client-portal client-portal-payments">
     <header className="client-portal-header"><div><h1>{t("Оплата", "Төлем")}</h1>
@@ -53,7 +56,25 @@ export default async function ClientPayments({ params, searchParams }: { params:
     {item.is_suspended && !archived && <p className="client-surface">{t("Дело приостановлено. Оплата через кабинет пока недоступна.", "Іс уақытша тоқтатылды. Кабинет арқылы төлеу әзірге қолжетімсіз.")}</p>}
     {query.receiptUploaded && <p className="case-feedback" role="status">{t("Чек отправлен на проверку.", "Түбіртек тексеруге жіберілді.")}</p>}
     {query.receiptError && <p className="case-feedback is-error" role="alert">{query.receiptError === "duplicate" ? t("Этот файл уже есть в списке чеков.", "Бұл файл түбіртектер тізімінде бар.") : query.receiptError === "storage" ? t("Не удалось сохранить файл. Попробуйте ещё раз.", "Файлды сақтау мүмкін болмады. Қайталап көріңіз.") : t("Не удалось отправить чек. Проверьте файл и статус дела.", "Түбіртекті жіберу мүмкін болмады. Файл мен істің күйін тексеріңіз.")}</p>}
-    {schedule.count > 0 && <ClientPaymentSummary language={language} schedule={archived ? { ...schedule, next: undefined } : schedule} details={details} suspended={!active} />}
+    {query.invoiceError && <p className="case-feedback is-error" role="alert">{query.invoiceError === "changed"
+      ? t("Сумма или график изменились. Проверьте текущий остаток и сформируйте счёт заново.", "Сома немесе кесте өзгерді. Қалдықты тексеріп, шотты қайта жасаңыз.")
+      : t("Счёт пока недоступен. Уточните реквизиты у сотрудника.", "Шот әзірге қолжетімсіз. Деректемелерді қызметкерден нақтылаңыз.")}</p>}
+    {schedule.count > 0 && <ClientPaymentSummary language={language} schedule={archived ? { ...schedule, next: undefined } : schedule}
+      details={details} invoiceCaseId={contactResult.data?.bank_invoices_enabled ? id : undefined} suspended={!active} />}
+    {invoices.length > 0 && <section className="client-surface">
+      <h2>{t("Счета по реквизитам", "Деректемелер бойынша шоттар")}</h2>
+      {invoices.map((invoice) => {
+        const amount = toKztCents(invoice.amount_kzt);
+        const paid = toKztCents(invoice.paid_kzt);
+        return <article key={invoice.id} className="client-receipt">
+          <strong>{t(`Счёт № ${invoice.invoice_number}`, `№ ${invoice.invoice_number} шот`)} · {formatKzt(amount)}</strong>
+          <p>{date(invoice.issued_on)} · {paid >= amount ? t("Оплачен", "Төленді") : !invoice.valid_for_payment
+            ? t("Уточните актуальный остаток перед оплатой", "Төлем алдында қалдықты нақтылаңыз")
+            : paid > BigInt(0) ? t(`Подтверждено ${formatKzt(paid)}`, `Расталды: ${formatKzt(paid)}`) : t("Ожидает поступления", "Төлем күтіледі")}</p>
+          <a className="client-inline-link" href={`/api/bank-invoices/${invoice.id}`}>{t("Скачать PDF", "PDF жүктеу")}</a>
+        </article>;
+      })}
+    </section>}
     <section className="client-surface" id="payment-schedule">
       <h2>{t("График платежей", "Төлем кестесі")}</h2>
       {visibleRows.length ? <ol className="client-installments" role="list">{visibleRows.map((row) => {
@@ -95,7 +116,7 @@ export default async function ClientPayments({ params, searchParams }: { params:
         {active && !uploadsReady && <p>{t("Загрузка чеков пока недоступна.", "Түбіртек жүктеу әзірге қолжетімсіз.")}</p>}
       </details>}
       {payments.length > 0 && <details><summary><Icon name="Check" size={18} /><strong>{t("Подтверждённые оплаты", "Расталған төлемдер")}</strong><span>{formatKzt(paidTotal)}</span></summary>
-        {payments.map((payment) => <article className="client-receipt" key={payment.id}><strong>{formatKzt(toKztCents(payment.amount_kzt))}</strong><p>{date(payment.paid_on)}{payment.client_note ? ` · ${payment.client_note}` : ""}</p>{allocations.filter((allocation) => allocation.payment_id === payment.id).map((allocation) => {
+        {payments.map((payment) => <article className="client-receipt" id={`payment-${payment.id}`} key={payment.id}><strong>{formatKzt(toKztCents(payment.amount_kzt))}</strong><p>{date(payment.paid_on)}{payment.client_note ? ` · ${payment.client_note}` : ""}</p>{allocations.filter((allocation) => allocation.payment_id === payment.id).map((allocation) => {
           const row = scheduleById.get(allocation.schedule_id);
           const contract = row?.contract_id ? contractsById.get(row.contract_id) : null;
           return <p key={allocation.schedule_id}>{formatKzt(toKztCents(allocation.amount_kzt))}{row ? ` · ${date(row.due_on)}` : ""}{contract ? t(` · договор № ${contract.contract_number}, версия ${contract.version_no}`, ` · № ${contract.contract_number} шарт, ${contract.version_no}-нұсқа`) : ""}</p>;

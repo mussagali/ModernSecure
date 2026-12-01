@@ -75,8 +75,10 @@ export async function updateInstallment(formData: FormData) {
 export async function confirmPayment(formData: FormData) {
   const caseId = field(formData, "caseId");
   const scheduleId = field(formData, "scheduleId");
+  const invoiceId = field(formData, "invoiceId");
   const key = field(formData, "key");
-  if (!uuidPattern.test(caseId) || (scheduleId && !uuidPattern.test(scheduleId)) || !uuidPattern.test(key)) redirect("/staff/cases");
+  if (!uuidPattern.test(caseId) || (scheduleId && !uuidPattern.test(scheduleId))
+    || (invoiceId && !uuidPattern.test(invoiceId)) || !uuidPattern.test(key)) redirect("/staff/cases");
   const { supabase } = await requireStaffCase(caseId);
   const amount = field(formData, "amount");
   const paidOn = field(formData, "paidOn");
@@ -88,16 +90,20 @@ export async function confirmPayment(formData: FormData) {
     || (receiptId && !uuidPattern.test(receiptId))) {
     redirect(`/staff/cases/${caseId}/payments?error=invalid`);
   }
-  if (scheduleId) {
+  if (scheduleId && !invoiceId) {
     const { data: schedule } = await supabase.from("payment_schedule").select("case_id, cancelled_at").eq("id", scheduleId).maybeSingle();
     if (schedule?.case_id !== caseId || schedule.cancelled_at) redirect(`/staff/cases/${caseId}/payments?error=invalid`);
   }
-  const { error } = await supabase.rpc("staff_record_payment", {
-    p_case_id: caseId, p_schedule_id: scheduleId || null, p_amount_kzt: amount, p_paid_on: paidOn,
+  const payment = {
+    p_case_id: caseId, p_amount_kzt: amount, p_paid_on: paidOn,
     p_reference: reference, p_client_note: clientNote || null, p_idempotency_key: key,
     p_receipt_id: receiptId || null,
-  });
-  if (error?.message === "Payment exceeds active schedule") redirect(`/staff/cases/${caseId}/payments?error=exceeds`);
+  };
+  const { error } = invoiceId
+    ? await supabase.rpc("staff_record_bank_invoice_payment", { ...payment, p_invoice_id: invoiceId })
+    : await supabase.rpc("staff_record_payment", { ...payment, p_schedule_id: scheduleId || null });
+  if (error?.message === "Payment exceeds active schedule" || error?.message === "Payment exceeds invoice balance") redirect(`/staff/cases/${caseId}/payments?error=exceeds`);
+  if (error?.message === "Invoice unavailable" || error?.message === "Invoice amount changed") redirect(`/staff/cases/${caseId}/payments?error=invoice`);
   if (error?.code === "23505") redirect(`/staff/cases/${caseId}/payments?error=duplicate`);
   if (error) redirect(`/staff/cases/${caseId}/payments?error=payment`);
   redirect(`/staff/cases/${caseId}/payments?confirmed=1`);

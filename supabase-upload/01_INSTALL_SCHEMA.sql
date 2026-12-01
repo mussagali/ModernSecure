@@ -9282,6 +9282,1029 @@ revoke all on function public.staff_payment_overview() from public, anon;
 grant execute on function public.staff_payment_overview() to authenticated;
 -- END 20261128010500_staff_payment_overview.sql
 
+-- BEGIN 20261201010600_client_account_locale.sql
+alter table public.profiles
+  add column locale text not null default 'ru' check (locale in ('ru', 'kk'));
+
+create function public.update_client_locale(p_locale text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor_id uuid := auth.uid();
+begin
+  if actor_id is null
+    or public.account_access_status() is distinct from 'approved'
+    or not exists (select 1 from public.clients where user_id = actor_id) then
+    raise exception 'Not authorized';
+  end if;
+  if p_locale is null or p_locale not in ('ru', 'kk') then
+    raise exception 'Invalid locale';
+  end if;
+
+  update public.profiles
+    set locale = p_locale, updated_at = clock_timestamp()
+    where user_id = actor_id and locale <> p_locale;
+end;
+$$;
+
+revoke all on function public.update_client_locale(text) from public, anon;
+grant execute on function public.update_client_locale(text) to authenticated;
+
+notify pgrst, 'reload schema';
+-- END 20261201010600_client_account_locale.sql
+
+-- BEGIN 20261201010700_case_public_update_queue.sql
+-- Keep the latest lawyer message even after the author changes role or leaves.
+-- Staff direct messages, notes and automatic notifications use other tables.
+create table private.case_lawyer_message_activity (
+  case_id uuid primary key references public.cases(id) on delete restrict,
+  last_message_at timestamptz not null
+);
+revoke all on table private.case_lawyer_message_activity from public, anon, authenticated;
+
+create function private.record_case_lawyer_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (
+    select 1 from public.staff_members staff
+    where staff.user_id = new.sender_user_id and staff.role = 'lawyer' and staff.active
+  ) then
+    insert into private.case_lawyer_message_activity as activity (case_id, last_message_at)
+      values (new.case_id, new.created_at)
+      on conflict (case_id) do update set last_message_at = excluded.last_message_at
+      where activity.last_message_at < excluded.last_message_at;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.record_case_lawyer_message() from public, anon, authenticated;
+create trigger modernsecure_case_lawyer_message_activity after insert on public.messages
+for each row execute function private.record_case_lawyer_message();
+
+insert into private.case_lawyer_message_activity as activity (case_id, last_message_at)
+select message.case_id, max(message.created_at)
+from public.messages message
+join public.staff_members staff on staff.user_id = message.sender_user_id and staff.role = 'lawyer'
+group by message.case_id
+on conflict (case_id) do update set last_message_at = excluded.last_message_at
+where activity.last_message_at < excluded.last_message_at;
+
+create or replace function public.staff_stale_case_page(p_page integer default 1)
+returns table(
+  case_id uuid, case_number text, title text, client_name text,
+  last_update_at timestamptz, days_without_update integer,
+  is_suspended boolean, total_count bigint
+)
+language plpgsql stable security definer set search_path = '' as $$
+declare viewer_id uuid := auth.uid(); viewer_role public.staff_role := private.staff_role_for_current_user();
+  threshold_days integer;
+begin
+  if viewer_id is null or viewer_role is null or not private.staff_mfa_passed() then
+    raise exception 'Not authorized';
+  end if;
+  if p_page is null or p_page not between 1 and 10000 then raise exception 'Invalid page'; end if;
+  select s.stale_case_days into threshold_days from private.staff_work_settings s where s.id = true;
+  if threshold_days is null then raise exception 'Staff work settings are missing'; end if;
+
+  return query
+    with visible as (
+      select c.id, c.case_number, c.title, cl.full_name, c.is_suspended,
+        greatest(c.created_at, activity.last_message_at, stage.published_at) as last_public_update_at
+      from public.cases c
+      join public.clients cl on cl.id = c.client_id
+      left join private.case_lawyer_message_activity activity on activity.case_id = c.id
+      left join lateral (
+        select event.occurred_at as published_at
+        from public.case_stage_events event
+        where event.case_id = c.id and nullif(btrim(event.client_note), '') is not null
+        order by event.occurred_at desc
+        limit 1
+      ) stage on true
+      where c.status = 'open'
+        and (viewer_role = 'admin' or exists (
+          select 1 from public.case_assignments ca
+          where ca.case_id = c.id and ca.staff_user_id = viewer_id and ca.revoked_at is null
+        ))
+    )
+    select v.id, v.case_number, v.title, v.full_name, v.last_public_update_at,
+      floor(extract(epoch from now() - v.last_public_update_at) / 86400)::integer,
+      v.is_suspended, count(*) over ()
+    from visible v
+    where v.last_public_update_at + make_interval(days => threshold_days) <= now()
+    order by v.last_public_update_at asc, v.id
+    limit 25 offset (p_page - 1) * 25;
+end;
+$$;
+-- END 20261201010700_case_public_update_queue.sql
+
+-- BEGIN 20261201010800_staff_payment_queues.sql
+-- The dashboard and its drill-down use the same balances and business dates.
+create function private.staff_open_payment_balances()
+returns table (
+  installment_id uuid, case_id uuid, case_number text, client_id uuid, client_name text,
+  due_on date, balance numeric, overdue boolean, due_this_week boolean
+)
+language sql stable security invoker set search_path = '' as $$
+  with calendar as (
+    select (now() at time zone 'Asia/Almaty')::date as today,
+      (date_trunc('week', now() at time zone 'Asia/Almaty'))::date as monday
+  )
+  select s.id, c.id, c.case_number, c.client_id, cl.full_name, s.due_on,
+    s.amount_kzt - coalesce(received.paid, 0), s.due_on < calendar.today,
+    s.due_on between calendar.monday and calendar.monday + 6
+  from public.payment_schedule s
+  join public.cases c on c.id = s.case_id
+  join public.clients cl on cl.id = c.client_id
+  cross join calendar
+  left join lateral (
+    select sum(a.amount_kzt) as paid
+    from public.payment_allocations a
+    join public.payments p on p.id = a.payment_id and p.case_id = a.case_id
+    where a.schedule_id = s.id and a.case_id = s.case_id and p.status = 'confirmed'
+  ) received on true
+  where (select private.staff_role_for_current_user()) = 'admin'
+    and (select private.staff_mfa_passed())
+    and c.status = 'open' and not c.is_suspended and s.cancelled_at is null
+    and s.due_on <= calendar.monday + 6
+    and s.amount_kzt > coalesce(received.paid, 0);
+$$;
+revoke all on function private.staff_open_payment_balances() from public, anon;
+grant execute on function private.staff_open_payment_balances() to authenticated;
+
+create or replace function public.staff_payment_overview()
+returns table (overdue_amount text, overdue_clients bigint, week_amount text, week_installments bigint)
+language sql stable security invoker set search_path = '' as $$
+  select
+    coalesce(sum(b.balance) filter (where b.overdue), 0)::text,
+    count(distinct b.client_id) filter (where b.overdue),
+    coalesce(sum(b.balance) filter (where b.due_this_week), 0)::text,
+    count(*) filter (where b.due_this_week)
+  from private.staff_open_payment_balances() b;
+$$;
+
+create function public.staff_payment_queue(p_period text, p_client_id uuid, p_page integer)
+returns jsonb
+language plpgsql stable security invoker set search_path = '' as $$
+declare
+  result jsonb;
+  group_by_client boolean := p_period = 'overdue' and p_client_id is null;
+begin
+  if private.staff_role_for_current_user() is distinct from 'admin' or not private.staff_mfa_passed() then
+    raise exception 'Not authorized';
+  end if;
+  if p_period is null or p_period not in ('overdue', 'week')
+    or (p_client_id is not null and p_period <> 'overdue')
+    or p_page is null or p_page not between 1 and 10000 then
+    raise exception 'Invalid payment queue';
+  end if;
+
+  with matching as (
+    select b.client_id, b.client_name,
+      case when not group_by_client then b.installment_id end as installment_id,
+      case when not group_by_client then b.case_id end as case_id,
+      case when not group_by_client then b.case_number end as case_number,
+      min(b.due_on) as due_on, sum(b.balance)::text as balance, count(*) as installment_count
+    from private.staff_open_payment_balances() b
+    where ((p_period = 'overdue' and b.overdue) or (p_period = 'week' and b.due_this_week))
+      and (p_client_id is null or b.client_id = p_client_id)
+    group by 1, 2, 3, 4, 5
+  ), page as (
+    select * from matching
+    order by due_on, client_id, installment_id
+    limit 25 offset (p_page - 1) * 25
+  )
+  select jsonb_build_object(
+    'total_count', (select count(*) from matching),
+    'items', coalesce(jsonb_agg(page order by due_on, client_id, installment_id), '[]'::jsonb)
+  ) into result from page;
+  return result;
+end;
+$$;
+revoke all on function public.staff_payment_queue(text, uuid, integer) from public, anon;
+grant execute on function public.staff_payment_queue(text, uuid, integer) to authenticated;
+
+notify pgrst, 'reload schema';
+-- END 20261201010800_staff_payment_queues.sql
+
+-- BEGIN 20261201010900_case_chat_events.sql
+alter table public.messages
+  add column event_kind text,
+  add column event_source_id uuid,
+  add column event_target_id uuid,
+  add constraint case_message_event_shape check (
+    (event_kind is null and event_source_id is null and event_target_id is null)
+    or (event_kind is not null and event_kind in (
+      'stage_published', 'document_requested', 'document_accepted', 'document_returned', 'payment_confirmed'
+    ) and event_source_id is not null and event_target_id is not null)
+  );
+
+create unique index case_message_event_unique
+  on public.messages(case_id, event_kind, event_source_id) where event_kind is not null;
+create index case_message_cursor_idx on public.messages(case_id, created_at, id);
+
+-- Sequence time under a case-scoped transaction lock so a later commit
+-- cannot fall behind a cursor obtained between concurrent writes.
+create function private.next_case_message_time(p_case_id uuid)
+returns timestamptz language plpgsql security definer set search_path = '' as $$
+declare latest timestamptz;
+begin
+  perform pg_advisory_xact_lock(hashtextextended(p_case_id::text,1));
+  select created_at into latest from public.messages where case_id=p_case_id
+  order by created_at desc,id desc limit 1;
+  return greatest(clock_timestamp(),latest+interval '1 microsecond');
+end;
+$$;
+revoke all on function private.next_case_message_time(uuid) from public,anon,authenticated;
+
+-- Retries of business commands reuse the same source ID. System events are
+-- written by database triggers in the same transaction as the change.
+create function private.append_case_chat_event(
+  p_case_id uuid, p_actor_id uuid, p_kind text, p_source_id uuid,
+  p_target_id uuid, p_body text, p_occurred_at timestamptz
+) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.messages (
+    case_id, sender_user_id, idempotency_key, body, created_at,
+    event_kind, event_source_id, event_target_id
+  ) values (
+    p_case_id, p_actor_id, 'event:' || gen_random_uuid(),
+    p_body, greatest(p_occurred_at,private.next_case_message_time(p_case_id)), p_kind, p_source_id, p_target_id
+  )
+  on conflict (case_id, event_kind, event_source_id) where event_kind is not null do nothing;
+$$;
+revoke all on function private.append_case_chat_event(uuid, uuid, text, uuid, uuid, text, timestamptz)
+  from public, anon, authenticated;
+
+create or replace function private.guard_message_rate()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare actor_id uuid := auth.uid();
+begin
+  if new.event_kind is not null or actor_id is null then return new; end if;
+  if new.sender_user_id is distinct from actor_id then raise exception 'Message sender mismatch'; end if;
+  if left(new.idempotency_key, 6) = 'event:' then raise exception 'Reserved message key'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(actor_id::text, 0));
+  if exists (select 1 from public.messages m where m.case_id = new.case_id
+    and m.sender_user_id = actor_id and m.idempotency_key = new.idempotency_key) then
+    return new;
+  end if;
+  if (select count(*) from public.messages m where m.sender_user_id = actor_id and m.event_kind is null
+    and m.created_at >= now() - interval '1 minute') >= 20
+    or (select count(*) from public.messages m where m.sender_user_id = actor_id and m.event_kind is null
+      and m.created_at >= now() - interval '1 day') >= 300 then
+    raise exception 'Message rate limit exceeded';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function private.record_case_lawyer_message()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.event_kind is null and exists (
+    select 1 from public.staff_members staff
+    where staff.user_id = new.sender_user_id and staff.role = 'lawyer' and staff.active
+  ) then
+    insert into private.case_lawyer_message_activity as activity (case_id, last_message_at)
+      values (new.case_id, new.created_at)
+      on conflict (case_id) do update set last_message_at = excluded.last_message_at
+      where activity.last_message_at < excluded.last_message_at;
+  end if;
+  return new;
+end;
+$$;
+
+create function private.on_case_stage_chat_event()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare stage_title text;
+begin
+  if nullif(btrim(new.client_note), '') is not null then
+    select title into strict stage_title from public.stage_templates where id = new.to_stage_id;
+    perform private.append_case_chat_event(new.case_id, new.actor_user_id, 'stage_published',
+      new.id, new.to_stage_id, stage_title || chr(10) || new.client_note, new.occurred_at);
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.on_case_stage_chat_event() from public, anon, authenticated;
+create trigger modernsecure_stage_chat_event after insert on public.case_stage_events
+for each row execute function private.on_case_stage_chat_event();
+
+-- The old client rendered these stage transitions as milestones. Preserve
+-- their history without making every historical stage unread again.
+with migrated as (
+  insert into public.messages (
+    case_id, sender_user_id, idempotency_key, body, created_at,
+    event_kind, event_source_id, event_target_id
+  )
+  select event.case_id, event.actor_user_id, 'event:' || gen_random_uuid(),
+    stage.title || chr(10) || event.client_note, event.occurred_at,
+    'stage_published', event.id, event.to_stage_id
+  from public.case_stage_events event
+  join public.stage_templates stage on stage.id = event.to_stage_id
+  where nullif(btrim(event.client_note), '') is not null
+  on conflict (case_id, event_kind, event_source_id) where event_kind is not null do nothing
+  returning id, case_id
+)
+insert into public.message_reads(message_id, reader_user_id)
+select migrated.id, client.user_id from migrated
+join public.cases track on track.id = migrated.case_id
+join public.clients client on client.id = track.client_id
+where client.user_id is not null
+on conflict do nothing;
+
+create function private.on_document_request_chat_event()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.template_id is null and new.created_by is not null and new.status = 'active' then
+    perform private.append_case_chat_event(new.case_id, new.created_by, 'document_requested',
+      new.id, new.id, concat_ws(chr(10), new.title, nullif(btrim(new.instructions), '')), new.created_at);
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.on_document_request_chat_event() from public, anon, authenticated;
+create trigger modernsecure_document_request_chat_event after insert on public.document_requests
+for each row execute function private.on_document_request_chat_event();
+
+create function private.on_document_review_chat_event()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare item public.document_requests%rowtype; kind text;
+begin
+  if old.status is distinct from new.status and new.status in ('accepted', 'returned') then
+    select * into strict item from public.document_requests where id = new.request_id;
+    kind := case when new.status = 'accepted' then 'document_accepted' else 'document_returned' end;
+    perform private.append_case_chat_event(item.case_id, new.reviewed_by, kind, new.id, new.request_id,
+      concat_ws(chr(10), item.title, nullif(btrim(new.return_reason), '')), new.reviewed_at);
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.on_document_review_chat_event() from public, anon, authenticated;
+create trigger modernsecure_document_review_chat_event after update of status on public.document_files
+for each row execute function private.on_document_review_chat_event();
+
+create function private.on_confirmed_payment_chat_event()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.status = 'confirmed' then
+    perform private.append_case_chat_event(new.case_id, new.confirmed_by, 'payment_confirmed',
+      new.id, new.id, new.amount_kzt::text || ' ₸', new.created_at);
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.on_confirmed_payment_chat_event() from public, anon, authenticated;
+create trigger modernsecure_confirmed_payment_chat_event after insert on public.payments
+for each row execute function private.on_confirmed_payment_chat_event();
+
+create or replace function public.post_case_message(
+  p_case_id uuid, p_body text, p_idempotency_key text
+) returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  actor_id uuid := auth.uid();
+  new_id uuid;
+  prior public.messages%rowtype;
+  case_status public.case_status;
+  suspended boolean;
+  client_user_id uuid;
+  is_client boolean;
+begin
+  if actor_id is null or not private.staff_mfa_passed() or not private.can_read_case(p_case_id) then raise exception 'Not authorized'; end if;
+  if nullif(trim(p_body), '') is null or length(trim(p_body)) > 4000
+    or nullif(trim(p_idempotency_key), '') is null or length(trim(p_idempotency_key)) > 100 then
+    raise exception 'Invalid message';
+  end if;
+
+  -- Match the attachment wrapper and rate-limit trigger's actor lock so a
+  -- concurrent request cannot turn a retry into a different message.
+  perform pg_advisory_xact_lock(hashtextextended(actor_id::text, 0));
+  select c.status, c.is_suspended into case_status, suspended
+    from public.cases c where c.id = p_case_id for update;
+  if not found then raise exception 'Not authorized'; end if;
+
+  select * into prior from public.messages
+    where case_id = p_case_id and sender_user_id = actor_id
+      and idempotency_key = trim(p_idempotency_key);
+  if found then
+    if prior.body <> trim(p_body) then raise exception 'Message key cannot be reused'; end if;
+    return prior.id;
+  end if;
+  if case_status <> 'open' or suspended then raise exception 'Case is not active'; end if;
+
+  select cl.user_id into client_user_id from public.cases c
+    join public.clients cl on cl.id = c.client_id where c.id = p_case_id;
+  is_client := actor_id = client_user_id;
+  if not is_client and not private.is_staff_for_case(p_case_id) then raise exception 'Not authorized'; end if;
+  insert into public.messages (case_id, sender_user_id, body, idempotency_key, created_at)
+  values (p_case_id, actor_id, trim(p_body), trim(p_idempotency_key), private.next_case_message_time(p_case_id))
+  returning id into new_id;
+  insert into public.audit_events (actor_user_id, case_id, entity_type, entity_id, action)
+  values (actor_id, p_case_id, 'message', new_id, 'sent');
+  if is_client then
+    perform private.notify_case_staff_or_admins(p_case_id, 'message',
+      'Новое сообщение от клиента', 'messages', 'message:' || new_id::text);
+  elsif client_user_id is not null then
+    insert into public.notifications (recipient_user_id, case_id, kind, title, target_path, dedupe_key)
+    values (client_user_id, p_case_id, 'message', 'Новое сообщение по делу',
+      '/account/cases/' || p_case_id || '/messages', 'message:' || new_id);
+  end if;
+  return new_id;
+end;
+$$;
+
+-- Include event metadata on every history page. Existing message columns and cursor stay compatible.
+drop function public.case_message_page(uuid, timestamptz, uuid, integer);
+create function public.case_message_page(
+  p_case_id uuid,
+  p_before_created_at timestamptz,
+  p_before_id uuid,
+  p_limit integer
+)
+returns table(id uuid, sender_user_id uuid, body text, created_at timestamptz, event_kind text, event_target_id uuid)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or p_case_id is null
+    or not private.staff_mfa_passed() or not private.can_read_case(p_case_id)
+    or ((p_before_created_at is null) <> (p_before_id is null))
+    or p_limit is null or p_limit not between 1 and 101 then
+    raise exception 'Not authorized or invalid page';
+  end if;
+  return query
+    select m.id, m.sender_user_id, m.body, m.created_at, m.event_kind, m.event_target_id
+    from public.messages m
+    where m.case_id = p_case_id
+      and (p_before_created_at is null
+        or (m.created_at, m.id) < (p_before_created_at, p_before_id))
+    order by m.created_at desc, m.id desc
+    limit p_limit;
+end;
+$$;
+revoke all on function public.case_message_page(uuid, timestamptz, uuid, integer) from public, anon;
+grant execute on function public.case_message_page(uuid, timestamptz, uuid, integer) to authenticated;
+
+create function public.case_messages_after(
+  p_case_id uuid, p_after_created_at timestamptz, p_after_id uuid, p_limit integer
+)
+returns table(id uuid, sender_user_id uuid, body text, created_at timestamptz, event_kind text, event_target_id uuid)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or p_case_id is null or not private.staff_mfa_passed()
+    or not private.can_read_case(p_case_id)
+    or ((p_after_created_at is null) <> (p_after_id is null))
+    or p_limit is null or p_limit not between 1 and 100 then
+    raise exception 'Not authorized or invalid cursor';
+  end if;
+  return query
+    select m.id, m.sender_user_id, m.body, m.created_at, m.event_kind, m.event_target_id
+    from public.messages m
+    where m.case_id = p_case_id and (p_after_created_at is null
+      or (m.created_at, m.id) > (p_after_created_at, p_after_id))
+    order by m.created_at, m.id
+    limit p_limit;
+end;
+$$;
+revoke all on function public.case_messages_after(uuid, timestamptz, uuid, integer) from public, anon;
+grant execute on function public.case_messages_after(uuid, timestamptz, uuid, integer) to authenticated;
+
+create or replace function public.case_unread_message_count(p_case_id uuid)
+returns bigint language plpgsql stable security definer set search_path = '' as $$
+declare
+  viewer_id uuid := auth.uid();
+  unread_count bigint;
+begin
+  if viewer_id is null or p_case_id is null or not private.staff_mfa_passed() or not private.can_read_case(p_case_id) then
+    raise exception 'Not authorized';
+  end if;
+
+  select count(*) into unread_count
+  from public.messages m
+  where m.case_id = p_case_id and m.sender_user_id <> viewer_id
+    and (m.event_kind is null or (select private.staff_role_for_current_user()) is null)
+    and not exists (
+      select 1 from public.message_reads mr
+      where mr.message_id = m.id and mr.reader_user_id = viewer_id
+    );
+  return unread_count;
+end;
+$$;
+
+create or replace function public.staff_unread_case_count()
+returns bigint language plpgsql stable security definer set search_path = '' as $$
+declare
+  viewer_id uuid := auth.uid();
+  viewer_role public.staff_role := private.staff_role_for_current_user();
+  result_count bigint;
+begin
+  if viewer_id is null or viewer_role is null or not private.staff_mfa_passed() then
+    raise exception 'Not authorized';
+  end if;
+
+  select count(*) into result_count
+  from public.cases c
+  where (viewer_role = 'admin' or exists (
+    select 1 from public.case_assignments ca
+    where ca.case_id = c.id and ca.staff_user_id = viewer_id and ca.revoked_at is null
+  ))
+    and exists (
+      select 1 from public.messages m
+      where m.case_id = c.id and m.sender_user_id <> viewer_id and m.event_kind is null
+        and not exists (
+          select 1 from public.message_reads mr
+          where mr.message_id = m.id and mr.reader_user_id = viewer_id
+        )
+    );
+  return result_count;
+end;
+$$;
+
+create or replace function public.staff_case_worklist(
+  p_query text default '',
+  p_status text default 'all',
+  p_attention text default 'all',
+  p_staff uuid default null,
+  p_service uuid default null,
+  p_stage uuid default null,
+  p_client uuid default null,
+  p_page integer default 1,
+  p_sort text default 'activity'
+)
+returns table (
+  case_id uuid, case_number text, title text, client_name text,
+  status public.case_status, is_suspended boolean, stage_name text,
+  service_name text, updated_at timestamptz, last_message_at timestamptz,
+  last_message_body text, unread_count bigint, overdue_count bigint,
+  review_count bigint, total_count bigint
+)
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  viewer_id uuid := auth.uid();
+  viewer_role public.staff_role := private.staff_role_for_current_user();
+  clean_query text := lower(trim(coalesce(p_query, '')));
+begin
+  if viewer_role is null or viewer_id is null or not private.staff_mfa_passed() then
+    raise exception 'Not authorized';
+  end if;
+  if length(clean_query) > 120 or p_page is null or p_page not between 1 and 10000
+    or p_status is null or p_status not in ('all', 'open', 'closed', 'suspended', 'cancelled')
+    or p_attention is null or p_attention not in ('all', 'unread', 'overdue', 'documents', 'messages')
+    or p_sort is null or p_sort not in ('activity', 'message') then
+    raise exception 'Invalid worklist filter';
+  end if;
+
+  return query
+    with visible as (
+      select c.id, c.case_number, c.title, cl.full_name,
+        c.status, c.is_suspended, st.title as stage_title,
+        sv.name as service_title, c.updated_at
+      from public.cases c
+      join public.clients cl on cl.id = c.client_id
+      join public.service_template_versions v on v.id = c.service_version_id
+      join public.service_templates sv on sv.id = v.service_id
+      left join public.stage_templates st on st.id = c.current_stage_id
+      where (viewer_role = 'admin' or exists (
+        select 1 from public.case_assignments ca
+        where ca.case_id = c.id and ca.staff_user_id = viewer_id and ca.revoked_at is null
+      ))
+        and (p_staff is null or exists (
+          select 1 from public.case_assignments ca
+          join public.staff_members sm on sm.user_id = ca.staff_user_id
+          where ca.case_id = c.id and ca.staff_user_id = p_staff
+            and ca.revoked_at is null and sm.active
+        ))
+        and (p_service is null or sv.id = p_service)
+        and (p_stage is null or c.current_stage_id = p_stage)
+        and (p_client is null or c.client_id = p_client)
+        and (p_status = 'all'
+          or (p_status = 'open' and c.status = 'open' and not c.is_suspended)
+          or (p_status = 'closed' and c.status = 'closed')
+          or (p_status = 'cancelled' and c.status = 'cancelled')
+          or (p_status = 'suspended' and c.status = 'open' and c.is_suspended))
+        and (clean_query = ''
+          or position(clean_query in lower(c.case_number)) > 0
+          or position(clean_query in lower(c.title)) > 0
+          or position(clean_query in lower(cl.full_name)) > 0
+          or exists (
+            select 1 from public.contracts ct
+            where ct.case_id = c.id and position(clean_query in lower(ct.contract_number)) > 0
+          ))
+    ), enriched as (
+      select v.*, latest.created_at as latest_at,
+        latest.preview as latest_body,
+        coalesce(unread.items, 0)::bigint as unread_items,
+        coalesce(overdue.items, 0)::bigint as overdue_items,
+        coalesce(reviews.items, 0)::bigint as review_items
+      from visible v
+      left join lateral (
+        select m.created_at,
+          coalesce(nullif(left(trim(m.body), 160), ''), 'Вложение') as preview
+        from public.messages m where m.case_id = v.id and m.event_kind is null
+        order by m.created_at desc, m.id desc limit 1
+      ) latest on true
+      left join lateral (
+        select count(*) as items from public.messages m
+        where m.case_id = v.id and m.sender_user_id <> viewer_id and m.event_kind is null
+          and not exists (
+            select 1 from public.message_reads mr
+            where mr.message_id = m.id and mr.reader_user_id = viewer_id
+          )
+      ) unread on true
+      left join lateral (
+        select count(*) as items from public.tasks t
+        where t.case_id = v.id and t.status = 'new' and t.due_at < now()
+          and v.status = 'open' and not v.is_suspended
+      ) overdue on true
+      left join lateral (
+        select count(*) as items from public.document_requests dr
+        join public.document_files df on df.request_id = dr.id
+        where dr.case_id = v.id and df.status = 'under_review'
+          and dr.status = 'active' and v.status = 'open' and not v.is_suspended
+      ) reviews on true
+    )
+    select e.id, e.case_number, e.title, e.full_name, e.status, e.is_suspended,
+      e.stage_title, e.service_title, e.updated_at, e.latest_at, e.latest_body,
+      e.unread_items, e.overdue_items, e.review_items, count(*) over ()
+    from enriched e
+    where p_attention = 'all'
+      or (p_attention = 'unread' and e.unread_items > 0)
+      or (p_attention = 'overdue' and e.overdue_items > 0)
+      or (p_attention = 'documents' and e.review_items > 0)
+      or (p_attention = 'messages' and e.latest_at is not null)
+    order by
+      case when p_sort = 'message' then e.latest_at else e.updated_at end desc nulls last,
+      e.id desc
+    limit 25 offset (p_page - 1) * 25;
+end;
+$$;
+
+notify pgrst, 'reload schema';
+-- END 20261201010900_case_chat_events.sql
+
+-- BEGIN 20261201011000_bank_transfer_invoices.sql
+alter table public.contact_settings add column bank_invoices_enabled boolean not null default false;
+
+create function private.require_new_invoice_details_approval()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if old.payment_details is distinct from new.payment_details then new.bank_invoices_enabled := false; end if;
+  return new;
+end;
+$$;
+revoke all on function private.require_new_invoice_details_approval() from public, anon, authenticated;
+create trigger modernsecure_invoice_details_approval before update of payment_details on public.contact_settings
+for each row execute function private.require_new_invoice_details_approval();
+
+create table private.bank_invoices (
+  id uuid primary key default gen_random_uuid(),
+  invoice_number bigint generated always as identity unique,
+  case_id uuid not null references public.cases(id) on delete restrict,
+  installment_id uuid not null references public.payment_schedule(id) on delete restrict,
+  contract_number text not null,
+  payer_name text not null,
+  amount_kzt numeric(14,2) not null check (amount_kzt > 0),
+  due_on date not null,
+  schedule_updated_at timestamptz not null,
+  payment_details text not null,
+  request_key uuid not null,
+  created_at timestamptz not null default clock_timestamp(),
+  unique (case_id, request_key)
+);
+revoke all on table private.bank_invoices from public, anon, authenticated;
+
+create table private.bank_invoice_payments (
+  payment_id uuid primary key references public.payments(id) on delete restrict,
+  invoice_id uuid not null references private.bank_invoices(id) on delete restrict
+);
+create index bank_invoice_payments_invoice_idx on private.bank_invoice_payments(invoice_id);
+revoke all on table private.bank_invoice_payments from public, anon, authenticated;
+
+create function public.admin_set_bank_invoices(p_enabled boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare settings public.contact_settings%rowtype;
+begin
+  if private.staff_role_for_current_user() is distinct from 'admin' or not private.staff_mfa_passed() then
+    raise exception 'Not authorized';
+  end if;
+  select * into settings from public.contact_settings where id for update;
+  if not found or p_enabled is null or (p_enabled and nullif(btrim(settings.payment_details), '') is null) then
+    raise exception 'Payment details are required';
+  end if;
+  if settings.bank_invoices_enabled = p_enabled then return; end if;
+  update public.contact_settings set bank_invoices_enabled = p_enabled, updated_at = clock_timestamp() where id;
+  insert into public.audit_events(actor_user_id, entity_type, action, before_data, after_data)
+  values(auth.uid(), 'contact_settings', 'bank_invoices_changed',
+    jsonb_build_object('enabled', settings.bank_invoices_enabled), jsonb_build_object('enabled', p_enabled));
+end;
+$$;
+
+create function public.client_create_bank_invoice(
+  p_case_id uuid, p_installment_id uuid, p_schedule_updated_at timestamptz,
+  p_amount_minor bigint, p_key uuid
+) returns uuid language plpgsql security definer set search_path = '' as $$
+declare item public.cases%rowtype; schedule public.payment_schedule%rowtype;
+  settings public.contact_settings%rowtype; prior private.bank_invoices%rowtype;
+  bank_invoice_id uuid; balance numeric; payer text; contract_no text;
+begin
+  if auth.uid() is null or public.account_access_status() is distinct from 'approved'
+    or not public.client_consent_status() or p_case_id is null
+    or p_installment_id is null or p_schedule_updated_at is null or p_key is null
+    or p_amount_minor is null or p_amount_minor <= 0
+    or not exists (
+      select 1 from public.cases c join public.clients cl on cl.id=c.client_id
+      where c.id=p_case_id and cl.user_id=auth.uid()
+    ) then raise exception 'Not authorized'; end if;
+  select * into item from public.cases where id=p_case_id for update;
+  select full_name into payer from public.clients where id=item.client_id and user_id=auth.uid();
+  if not found then raise exception 'Not authorized'; end if;
+
+  select * into prior from private.bank_invoices where case_id=p_case_id and request_key=p_key;
+  if found then
+    if prior.installment_id=p_installment_id and prior.schedule_updated_at=p_schedule_updated_at
+      and prior.amount_kzt*100=p_amount_minor then return prior.id; end if;
+    raise exception 'Invoice key cannot be reused';
+  end if;
+  select * into settings from public.contact_settings where id;
+  if not coalesce(settings.bank_invoices_enabled, false) or nullif(btrim(settings.payment_details), '') is null
+    or item.status <> 'open' or item.is_suspended then raise exception 'Invoice unavailable'; end if;
+  select * into schedule from public.payment_schedule where id=p_installment_id and case_id=p_case_id;
+  if not found or schedule.cancelled_at is not null or schedule.updated_at is distinct from p_schedule_updated_at then
+    raise exception 'Invoice amount changed';
+  end if;
+  select contract_number into contract_no from public.contracts where id=schedule.contract_id and case_id=p_case_id;
+  if not found then raise exception 'Invoice unavailable'; end if;
+  balance := schedule.amount_kzt-private.installment_paid(schedule.id);
+  if balance <= 0 or balance*100 <> p_amount_minor then raise exception 'Invoice amount changed'; end if;
+  if (select count(*) from private.bank_invoices
+    where case_id=p_case_id and created_at >= now()-interval '1 hour') >= 10 then
+    raise exception 'Invoice rate limit exceeded';
+  end if;
+  insert into private.bank_invoices(case_id, installment_id, contract_number, payer_name,
+    amount_kzt, due_on, schedule_updated_at, payment_details, request_key)
+  values(p_case_id, schedule.id, contract_no, payer, balance, schedule.due_on,
+    schedule.updated_at, settings.payment_details, p_key) returning id into bank_invoice_id;
+  insert into public.audit_events(actor_user_id, case_id, entity_type, entity_id, action)
+  values(auth.uid(), p_case_id, 'bank_invoice', bank_invoice_id, 'issued');
+  return bank_invoice_id;
+end;
+$$;
+
+create function public.bank_invoice_for_download(p_invoice_id uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('number', i.invoice_number::text, 'contract_number', i.contract_number,
+    'payer_name', i.payer_name, 'case_number', c.case_number, 'amount_kzt', i.amount_kzt::text,
+    'due_on', i.due_on, 'issued_on', (i.created_at at time zone 'Asia/Almaty')::date,
+    'payment_details', i.payment_details)
+  from private.bank_invoices i join public.cases c on c.id=i.case_id
+    join public.clients cl on cl.id=c.client_id
+  where i.id=p_invoice_id and auth.uid() is not null and private.staff_mfa_passed()
+    and ((cl.user_id=auth.uid() and public.client_consent_status()) or private.can_manage_payments(c.id));
+$$;
+
+create function public.case_bank_invoice_list(p_case_id uuid)
+returns table(id uuid, invoice_number text, installment_id uuid, amount_kzt text, paid_kzt text,
+  issued_on date, valid_for_payment boolean)
+language sql stable security definer set search_path = '' as $$
+  select i.id, i.invoice_number::text, i.installment_id, i.amount_kzt::text,
+    coalesce(paid.amount,0)::text, (i.created_at at time zone 'Asia/Almaty')::date,
+    c.status='open' and not c.is_suspended and s.cancelled_at is null
+      and i.payment_details is not distinct from (select payment_details from public.contact_settings where id)
+      and s.updated_at=i.schedule_updated_at and coalesce(paid.amount,0)<i.amount_kzt
+      and s.amount_kzt-private.installment_paid(s.id)>=i.amount_kzt-coalesce(paid.amount,0)
+  from private.bank_invoices i
+  join public.cases c on c.id=i.case_id join public.clients cl on cl.id=c.client_id
+  join public.payment_schedule s on s.id=i.installment_id
+  left join lateral (
+    select sum(p.amount_kzt) as amount from private.bank_invoice_payments link
+      join public.payments p on p.id=link.payment_id
+    where link.invoice_id=i.id and p.status='confirmed'
+  ) paid on true
+  where i.case_id=p_case_id and auth.uid() is not null and private.staff_mfa_passed()
+    and ((cl.user_id=auth.uid() and public.client_consent_status()) or private.can_manage_payments(c.id))
+  order by i.invoice_number desc limit 100;
+$$;
+
+create function public.staff_record_bank_invoice_payment(
+  p_case_id uuid, p_invoice_id uuid, p_amount_kzt numeric, p_paid_on date,
+  p_reference text, p_client_note text, p_idempotency_key uuid, p_receipt_id uuid default null
+) returns uuid language plpgsql security definer set search_path = '' as $$
+declare invoice private.bank_invoices%rowtype; payment uuid; already_paid numeric;
+begin
+  perform private.lock_financial_case(p_case_id);
+  select * into invoice from private.bank_invoices where id=p_invoice_id and case_id=p_case_id;
+  if not found then raise exception 'Invoice unavailable'; end if;
+  select id into payment from public.payments where case_id=p_case_id and idempotency_key=p_idempotency_key;
+  if found then
+    if not exists (select 1 from private.bank_invoice_payments
+      where invoice_id=p_invoice_id and payment_id=payment) then raise exception 'Payment key cannot be reused'; end if;
+    return public.staff_record_payment(p_case_id, p_amount_kzt, p_paid_on, p_reference,
+      p_client_note, p_idempotency_key, p_receipt_id, invoice.installment_id);
+  end if;
+  if not exists (select 1 from public.payment_schedule s
+    where s.id=invoice.installment_id and s.cancelled_at is null
+      and s.updated_at=invoice.schedule_updated_at)
+    or invoice.payment_details is distinct from (select payment_details from public.contact_settings where id)
+    then raise exception 'Invoice amount changed'; end if;
+  select coalesce(sum(p.amount_kzt),0) into already_paid from private.bank_invoice_payments link
+    join public.payments p on p.id=link.payment_id where link.invoice_id=p_invoice_id and p.status='confirmed';
+  if already_paid+p_amount_kzt>invoice.amount_kzt then raise exception 'Payment exceeds invoice balance'; end if;
+  payment := public.staff_record_payment(p_case_id, p_amount_kzt, p_paid_on, p_reference,
+    p_client_note, p_idempotency_key, p_receipt_id, invoice.installment_id);
+  insert into private.bank_invoice_payments(payment_id, invoice_id) values(payment, p_invoice_id);
+  insert into public.audit_events(actor_user_id, case_id, entity_type, entity_id, action, after_data)
+  values(auth.uid(), p_case_id, 'bank_invoice', p_invoice_id, 'payment_matched', jsonb_build_object('payment_id', payment));
+  return payment;
+end;
+$$;
+
+revoke all on function public.admin_set_bank_invoices(boolean),
+  public.client_create_bank_invoice(uuid, uuid, timestamptz, bigint, uuid),
+  public.bank_invoice_for_download(uuid), public.case_bank_invoice_list(uuid),
+  public.staff_record_bank_invoice_payment(uuid, uuid, numeric, date, text, text, uuid, uuid) from public, anon;
+grant execute on function public.admin_set_bank_invoices(boolean),
+  public.client_create_bank_invoice(uuid, uuid, timestamptz, bigint, uuid),
+  public.bank_invoice_for_download(uuid), public.case_bank_invoice_list(uuid),
+  public.staff_record_bank_invoice_payment(uuid, uuid, numeric, date, text, text, uuid, uuid) to authenticated;
+
+notify pgrst, 'reload schema';
+-- END 20261201011000_bank_transfer_invoices.sql
+
+-- BEGIN 20261201011100_case_update_deadlines.sql
+create table private.case_update_deadlines (
+  case_id uuid primary key references public.cases(id) on delete restrict,
+  based_on timestamptz not null,
+  next_update_due_at timestamptz not null
+);
+revoke all on table private.case_update_deadlines from public, anon, authenticated;
+
+create view private.case_update_schedule as
+select c.id as case_id, checkpoint.last_public_update_at,
+  coalesce(override.next_update_due_at, checkpoint.last_public_update_at + make_interval(days => settings.stale_case_days)) as next_update_due_at,
+  override.next_update_due_at is not null as has_override
+from public.cases c
+cross join private.staff_work_settings settings
+left join private.case_lawyer_message_activity activity on activity.case_id=c.id
+left join lateral (
+  select event.occurred_at
+  from public.case_stage_events event
+  where event.case_id=c.id and nullif(btrim(event.client_note), '') is not null
+  order by event.occurred_at desc limit 1
+) stage on true
+cross join lateral (select greatest(c.created_at, activity.last_message_at, stage.occurred_at) as last_public_update_at) checkpoint
+left join private.case_update_deadlines override on override.case_id=c.id and override.based_on=checkpoint.last_public_update_at
+where settings.id;
+revoke all on table private.case_update_schedule from public, anon, authenticated;
+
+create function public.staff_case_update_deadline(p_case_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare current_schedule jsonb;
+begin
+  if auth.uid() is null or not private.staff_mfa_passed() or not private.is_staff_for_case(p_case_id) then
+    raise exception 'Not authorized';
+  end if;
+  select to_jsonb(schedule) into current_schedule from private.case_update_schedule schedule where schedule.case_id=p_case_id;
+  return current_schedule;
+end;
+$$;
+
+create function public.staff_set_case_update_deadline(p_case_id uuid, p_expected_due_at timestamptz, p_due_at timestamptz)
+returns void language plpgsql security definer set search_path = '' as $$
+declare current_schedule private.case_update_schedule%rowtype;
+begin
+  if not private.staff_mfa_passed() or not private.lock_legal_case_editor(p_case_id) then raise exception 'Not authorized'; end if;
+  perform 1 from public.cases where id=p_case_id and status='open' for update;
+  if not found then raise exception 'Case is not active'; end if;
+  select * into strict current_schedule from private.case_update_schedule where case_id=p_case_id;
+  if p_expected_due_at is distinct from current_schedule.next_update_due_at then raise exception 'Update deadline changed'; end if;
+  if p_due_at is not null and p_due_at <= clock_timestamp() then raise exception 'Update deadline must be in the future'; end if;
+  if p_due_at is null then
+    if not current_schedule.has_override then return; end if;
+    delete from private.case_update_deadlines where case_id=p_case_id;
+  else
+    insert into private.case_update_deadlines(case_id,based_on,next_update_due_at)
+    values(p_case_id,current_schedule.last_public_update_at,p_due_at)
+    on conflict (case_id) do update set based_on=excluded.based_on,next_update_due_at=excluded.next_update_due_at;
+  end if;
+  insert into public.audit_events(actor_user_id, case_id, entity_type, entity_id, action, before_data, after_data)
+  values (auth.uid(),p_case_id,'case',p_case_id,'public_update_deadline_changed',
+    jsonb_build_object('next_update_due_at',current_schedule.next_update_due_at),
+    jsonb_build_object('next_update_due_at',(select next_update_due_at from private.case_update_schedule where case_id=p_case_id)));
+end;
+$$;
+
+drop function public.staff_stale_case_page(integer);
+create function public.staff_stale_case_page(p_page integer default 1)
+returns table(case_id uuid, case_number text, title text, client_name text,
+  last_update_at timestamptz, days_without_update integer, is_suspended boolean, total_count bigint, next_update_due_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+declare viewer_id uuid := auth.uid(); viewer_role public.staff_role := private.staff_role_for_current_user();
+begin
+  if viewer_id is null or viewer_role is null or not private.staff_mfa_passed() then raise exception 'Not authorized'; end if;
+  if p_page is null or p_page not between 1 and 10000 then raise exception 'Invalid page'; end if;
+  if not exists (select 1 from private.staff_work_settings where id) then raise exception 'Staff work settings are missing'; end if;
+  return query
+    select c.id,c.case_number,c.title,cl.full_name,schedule.last_public_update_at,
+      floor(extract(epoch from now()-schedule.last_public_update_at)/86400)::integer,
+      c.is_suspended,count(*) over (),schedule.next_update_due_at
+    from private.case_update_schedule schedule
+    join public.cases c on c.id=schedule.case_id join public.clients cl on cl.id=c.client_id
+    where c.status='open' and schedule.next_update_due_at<=now()
+      and (viewer_role='admin' or exists (
+        select 1 from public.case_assignments ca where ca.case_id=c.id and ca.staff_user_id=viewer_id and ca.revoked_at is null))
+    order by schedule.next_update_due_at,c.id
+    limit 25 offset (p_page-1)*25;
+end;
+$$;
+
+revoke all on function public.staff_case_update_deadline(uuid), public.staff_set_case_update_deadline(uuid,timestamptz,timestamptz),
+  public.staff_stale_case_page(integer) from public, anon;
+grant execute on function public.staff_case_update_deadline(uuid), public.staff_set_case_update_deadline(uuid,timestamptz,timestamptz),
+  public.staff_stale_case_page(integer) to authenticated;
+notify pgrst, 'reload schema';
+-- END 20261201011100_case_update_deadlines.sql
+
+-- BEGIN 20261201011200_chat_document_triage.sql
+create table private.chat_attachment_document_links (
+  attachment_id uuid primary key references public.message_attachments(id) on delete restrict,
+  document_file_id uuid not null unique references public.document_files(id) on delete restrict
+);
+revoke all on table private.chat_attachment_document_links from public, anon, authenticated;
+
+create function public.staff_case_unlinked_attachments(p_case_id uuid)
+returns table(id uuid, original_name text, created_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not private.staff_mfa_passed() or not private.can_edit_legal_case(p_case_id) then raise exception 'Not authorized'; end if;
+  return query
+    select attachment.id, attachment.original_name, attachment.created_at
+    from public.message_attachments attachment
+    join public.messages message on message.id=attachment.message_id
+    join public.cases track on track.id=message.case_id
+    join public.clients client on client.id=track.client_id and client.user_id=message.sender_user_id
+    where track.id=p_case_id and track.status='open' and not track.is_suspended
+      and not exists (select 1 from private.chat_attachment_document_links link where link.attachment_id=attachment.id)
+    order by attachment.created_at,attachment.id limit 50;
+end;
+$$;
+
+create function public.staff_link_chat_attachment(p_case_id uuid, p_attachment_id uuid, p_request_id uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare attachment public.message_attachments%rowtype; sender uuid; result uuid; version integer;
+  prior_request uuid;
+begin
+  if not private.staff_mfa_passed() or not private.lock_legal_case_editor(p_case_id) then raise exception 'Not authorized'; end if;
+  perform 1 from public.cases where id=p_case_id for share;
+  if not found or p_attachment_id is null or p_request_id is null then raise exception 'Attachment is unavailable'; end if;
+  select source.* into attachment from public.message_attachments source
+    join public.messages message on message.id=source.message_id
+    join public.cases track on track.id=message.case_id
+    join public.clients client on client.id=track.client_id and client.user_id=message.sender_user_id
+    where source.id=p_attachment_id and track.id=p_case_id;
+  if not found then raise exception 'Attachment is unavailable'; end if;
+  select sender_user_id into strict sender from public.messages where id=attachment.message_id;
+  perform pg_advisory_xact_lock(hashtextextended(attachment.storage_path, 0));
+  select link.document_file_id, file.request_id into result,prior_request
+    from private.chat_attachment_document_links link join public.document_files file on file.id=link.document_file_id
+    where link.attachment_id=p_attachment_id;
+  if found then
+    if prior_request=p_request_id then return result; end if;
+    raise exception 'Attachment already linked';
+  end if;
+  perform 1 from public.cases where id=p_case_id and status='open' and not is_suspended;
+  if not found then raise exception 'Case is not active'; end if;
+  perform 1 from public.document_requests where id=p_request_id and case_id=p_case_id and status='active' for update;
+  if not found or private.document_request_current_state(p_request_id) not in ('missing','returned','incomplete')
+    or exists (select 1 from public.upload_sessions where request_id=p_request_id and status='pending' and expires_at>clock_timestamp())
+    then raise exception 'Document request is already being processed'; end if;
+  if not exists (select 1 from storage.objects obj where obj.bucket_id='modernsecure-files'
+    and obj.name=attachment.storage_path and obj.metadata->>'size'=attachment.size_bytes::text
+    and obj.metadata->>'mimetype'=attachment.detected_mime_type)
+    then raise exception 'Attachment file is unavailable'; end if;
+
+  select coalesce(max(version_no),0)+1 into version from public.document_files where request_id=p_request_id;
+  insert into public.document_files(request_id,version_no,file_position,storage_path,original_name,
+    detected_mime_type,size_bytes,content_sha256,status,uploaded_by)
+  values(p_request_id,version,1,attachment.storage_path,attachment.original_name,
+    attachment.detected_mime_type,attachment.size_bytes,attachment.content_sha256,'under_review',sender)
+  returning id into result;
+  insert into private.chat_attachment_document_links(attachment_id,document_file_id) values(p_attachment_id,result);
+  insert into public.audit_events(actor_user_id,case_id,entity_type,entity_id,action,after_data)
+    values(auth.uid(),p_case_id,'document_file',result,'chat_attachment_linked',
+      jsonb_build_object('attachment_id',p_attachment_id,'request_id',p_request_id,'version',version));
+  return result;
+end;
+$$;
+
+revoke all on function public.staff_case_unlinked_attachments(uuid), public.staff_link_chat_attachment(uuid,uuid,uuid) from public,anon;
+grant execute on function public.staff_case_unlinked_attachments(uuid), public.staff_link_chat_attachment(uuid,uuid,uuid) to authenticated;
+notify pgrst, 'reload schema';
+-- END 20261201011200_chat_document_triage.sql
+
 -- Users created through Auth before schema installation still need profiles.
 insert into public.profiles(user_id,email)
 select id,coalesce(email,'') from auth.users

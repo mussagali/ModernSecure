@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ListPagination } from "../../../../../components/ListControls";
-import { formatKzDate, requireClientCase } from "../../../../../lib/client-case";
+import { requireClientCase } from "../../../../../lib/client-case";
+import { clientDate, clientStageLabel, clientText } from "../../../../../lib/client-language";
+import { getClientLanguage } from "../../../../../lib/client-language-server";
 import { queryPage } from "../../../../../lib/list-query";
 
 const pageSize = 25;
@@ -11,7 +13,9 @@ export default async function ClientCaseHistory({ params, searchParams }: {
 }) {
   const { id } = await params;
   const { supabase, item } = await requireClientCase(id);
-  let page = queryPage((await searchParams).page);
+  const [query, language] = await Promise.all([searchParams, getClientLanguage()]);
+  const t = (ru: string, kk: string) => clientText(language, ru, kk);
+  let page = queryPage(query.page);
   const loadPage = (number: number) => supabase.from("case_stage_events")
     .select("id, to_stage_id, client_note, occurred_at", { count: "exact" })
     .eq("case_id", id).order("occurred_at", { ascending: false }).order("id", { ascending: false })
@@ -28,15 +32,15 @@ export default async function ClientCaseHistory({ params, searchParams }: {
   const { data: stages, error } = await supabase.from("stage_templates")
     .select("id, title").eq("version_id", item.service_version_id);
   if (error) throw new Error("Не удалось загрузить названия этапов");
-  const names = new Map((stages ?? []).map(stage => [stage.id, stage.title]));
+  const names = new Map((stages ?? []).map(stage => [stage.id, clientStageLabel(language, stage.title)]));
   return <section className="account-detail-section case-workspace">
-    <h2>История этапов</h2>
-    <p><Link className="staff-text-link" href={`/account/cases/${id}`}>Вернуться к делу</Link></p>
+    <h2>{t("История этапов", "Кезеңдер тарихы")}</h2>
+    <p><Link className="staff-text-link" href={`/account/cases/${id}`}>{t("Вернуться к делу", "Іске оралу")}</Link></p>
     {result.data?.length ? <ol className="account-events">{result.data.map(event => <li key={event.id}>
-      <time dateTime={event.occurred_at}>{formatKzDate(event.occurred_at)}</time>
-      <strong>{names.get(event.to_stage_id) ?? "Изменение этапа"}</strong>
+      <time dateTime={event.occurred_at}>{clientDate(event.occurred_at, language)}</time>
+      <strong>{names.get(event.to_stage_id) ?? t("Изменение этапа", "Кезеңнің өзгеруі")}</strong>
       <p>{event.client_note}</p>
-    </li>)}</ol> : <p className="sovz-muted">Обновлений пока нет.</p>}
-    <ListPagination path={`/account/cases/${id}/history`} page={page} count={count} pageSize={pageSize} label="Страницы истории этапов" />
+    </li>)}</ol> : <p className="sovz-muted">{t("Обновлений пока нет.", "Әзірге жаңарту жоқ.")}</p>}
+    <ListPagination path={`/account/cases/${id}/history`} page={page} count={count} pageSize={pageSize} label={t("Страницы истории этапов", "Кезеңдер тарихының беттері")} />
   </section>;
 }

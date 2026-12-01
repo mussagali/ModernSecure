@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "20261128010500",
-  "installSha256": "c642ec30cc7e33e61db1af2774fb5efafec359a0af4bdd6f5fced19da1bbcf42",
+  "schemaVersion": "20261201011200",
+  "installSha256": "f70cf0cb402888123c52724fb3ef7a29c34cea91551c4696490698d6802daece",
   "note": "Migration 008 owner-specific provisioning removed. Original migrations remain unchanged. Supabase CLI migration history is not modified.",
   "migrations": [
     {
@@ -526,6 +526,41 @@
     {
       "file": "20261128010500_staff_payment_overview.sql",
       "sha256": "09e1fe47e222b4a187d964d223ebbcb99d86a5ba7ee72516c9e49ba655cc3ffe",
+      "adapted": false
+    },
+    {
+      "file": "20261201010600_client_account_locale.sql",
+      "sha256": "8115582b157ec4d7b2e75d884420b88d741fd0c8f5b5ca1be2f4a886a140f4c7",
+      "adapted": false
+    },
+    {
+      "file": "20261201010700_case_public_update_queue.sql",
+      "sha256": "7e34fcca74cd80ca6057ed5a97c9406f446690aef3ec158e824cd796e8e9a676",
+      "adapted": false
+    },
+    {
+      "file": "20261201010800_staff_payment_queues.sql",
+      "sha256": "9d3bda4fa1afb0a419809d9a210458052ec2697f740f0d03e17c6b0f9b4b9605",
+      "adapted": false
+    },
+    {
+      "file": "20261201010900_case_chat_events.sql",
+      "sha256": "91399350e5346c81a8982ed9d2828e5264d0cfc19bc11bbc5f4c40709a49062d",
+      "adapted": false
+    },
+    {
+      "file": "20261201011000_bank_transfer_invoices.sql",
+      "sha256": "2a0a1449415c74341f7dfcc01f4d6dcc4bb22ccce91e059dfe4d774116396805",
+      "adapted": false
+    },
+    {
+      "file": "20261201011100_case_update_deadlines.sql",
+      "sha256": "499e20d4fca1164b69e251185e9a94b6c84422bde98ff0eb139ca37fea8a196f",
+      "adapted": false
+    },
+    {
+      "file": "20261201011200_chat_document_triage.sql",
+      "sha256": "9983cf518aa059bb2862db3bf97d2daaf616368299803f94201f5dbe58fa9634",
       "adapted": false
     }
   ]

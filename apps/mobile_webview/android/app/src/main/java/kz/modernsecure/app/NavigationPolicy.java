@@ -13,6 +13,6 @@ final class NavigationPolicy {
     }
     private static int port(URI u) { return u.getPort() >= 0 ? u.getPort() : "https".equalsIgnoreCase(u.getScheme()) ? 443 : 80; }
     static boolean filePath(String path) {
-        return path != null && path.matches("/api/(document-files|contracts|payment-receipts|message-attachments|staff-message-attachments)/[0-9a-fA-F-]{36}");
+        return path != null && path.matches("/api/(document-files|contracts|payment-receipts|bank-invoices|message-attachments|staff-message-attachments)/[0-9a-fA-F-]{36}");
     }
 }

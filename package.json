@@ -57,10 +57,12 @@
     "test:audit-fixes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-audit-fixes.mjs"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
     "heic-decode": "^2.1.0",
     "next": "16.4.3",
+    "pdf-lib": "1.17.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "sharp": "^0.35.5"

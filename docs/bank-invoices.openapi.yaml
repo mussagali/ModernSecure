@@ -1,0 +1,70 @@
+openapi: 3.1.0
+info:
+  title: ModernSecure bank transfer invoices
+  version: 1.0.0
+  description: Same-origin WebView endpoints. Both operations use the signed-in Supabase session.
+paths:
+  /api/bank-invoices:
+    post:
+      operationId: issueBankInvoice
+      summary: Issue a bank transfer invoice for an outstanding installment
+      description: An approved client submits the amount and schedule version displayed in the cabinet. The server compares both against current accounting and uses the key for retries. A successful issue does not change the payment balance.
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uri
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [caseId, installmentId, version, amountMinor, key]
+              properties:
+                caseId: { type: string, format: uuid }
+                installmentId: { type: string, format: uuid }
+                version: { type: string, format: date-time }
+                amountMinor:
+                  type: string
+                  pattern: '^[1-9][0-9]{0,13}$'
+                  description: Outstanding amount in tiyn.
+                key:
+                  type: string
+                  format: uuid
+                  description: Reuse only with the identical request.
+      responses:
+        '303':
+          description: Redirect to the PDF or back to the case payments page with a changed or unavailable notice.
+          headers:
+            Location:
+              required: true
+              schema: { type: string, format: uri }
+        '400': { description: Malformed request }
+        '401': { description: Sign-in required }
+        '403': { description: Untrusted origin }
+        '404': { description: The case is unavailable to this account }
+        '413': { description: Request body too large }
+        '422': { description: Invalid form fields }
+        '429': { description: Invoice issue limit reached }
+  /api/bank-invoices/{id}:
+    get:
+      operationId: downloadBankInvoice
+      summary: Download a PDF for an issued invoice
+      description: Available to the client who currently owns the case and to employees with finance access to the case. The invoice includes a snapshot of the payment details.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Private download with no cache storage.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '401': { description: Sign-in required }
+        '404': { description: Invoice unavailable to this account }
+        '503': { description: Invoice data temporarily unavailable }

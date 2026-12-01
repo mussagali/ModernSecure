@@ -3,7 +3,7 @@ import { DocumentUploadForm } from "../../../../../components/DocumentUploadForm
 import { SubmitButton } from "../../../../../components/SubmitButton";
 import { documentRequestLabels, documentRequestState, latestDocumentVersion } from "../../../../../lib/document-request-state";
 import { requireStaffCase } from "../../../../../lib/staff-case";
-import { closeDocumentRequest, createDocumentRequest, reopenTemplateDocumentRequest, reviewDocumentFile } from "../../../actions";
+import { closeDocumentRequest, createDocumentRequest, linkChatAttachment, reopenTemplateDocumentRequest, reviewDocumentFile } from "../../../actions";
 
 const fileStatus: Record<string, string> = {
   quarantine: "Загрузка не завершена", under_review: "На рассмотрении",
@@ -11,7 +11,7 @@ const fileStatus: Record<string, string> = {
 };
 const previewMimeTypes = new Set(["application/pdf", "image/jpeg", "image/png", "image/heic", "image/heif"]);
 
-export default async function StaffDocuments({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ restored?: string; closed?: string; created?: string; uploaded?: string; uploadError?: string; reviewed?: string; error?: string }> }) {
+export default async function StaffDocuments({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ restored?: string; closed?: string; created?: string; uploaded?: string; uploadError?: string; reviewed?: string; attachmentLinked?: string; error?: string }> }) {
   const { id } = await params;
   const { supabase, staff, item } = await requireStaffCase(id);
   const { data: requests, error } = await supabase.from("document_requests").select("id, template_id, title, instructions, required, due_at, status, closure_reason, created_at").eq("case_id", id).order("created_at", { ascending: false });
@@ -21,12 +21,36 @@ export default async function StaffDocuments({ params, searchParams }: { params:
   if (fileError) throw new Error("Не удалось загрузить файлы");
   const query = await searchParams;
   const uploadsReady = Boolean(process.env.SUPABASE_SECRET_KEY);
+  const canLink = staff.role !== "manager" && item.status === "open" && !item.is_suspended;
+  const attachmentQueue = canLink ? await supabase.rpc("staff_case_unlinked_attachments", { p_case_id: id }) : null;
+  const unlinked = (attachmentQueue?.data ?? []) as Array<{ id: string; original_name: string; created_at: string }>;
+  const attachable = (requests ?? []).filter((request) => request.status === "active"
+    && ["missing", "returned", "incomplete"].includes(documentRequestState((files ?? []).filter((file) => file.request_id === request.id))));
   return <><div className="staff-page-heading"><div><h2>Документы</h2></div></div>
     {query.restored && <p className="staff-alert is-success" role="status">Запрос восстановлен. Клиент может отправить документы; если документ не нужен, закройте запрос с решением «Документ больше не требуется».</p>}
     {query.closed && <p className="staff-alert is-success" role="status">Запрос закрыт. Причина сохранена и видна клиенту.</p>}
+    {query.attachmentLinked && <p className="staff-alert is-success" role="status">Файл из чата добавлен к запросу и ожидает проверки.</p>}
     {query.created && <div className="staff-alert is-success">Запрос создан и виден клиенту.</div>}{query.uploaded && <div className="staff-alert is-success">Файлы отправлены на рассмотрение.</div>}{query.reviewed && <div className="staff-alert is-success">Решение по документу сохранено и записано в журнал.</div>}{query.uploadError && <div className="staff-alert is-error">Не удалось загрузить файлы. Проверьте тип и размер и попробуйте снова.</div>}{query.error && <div className="staff-alert is-error">Не удалось выполнить действие с документом.</div>}
     {!uploadsReady && <div className="staff-alert is-error" role="alert">Загрузка и просмотр файлов временно недоступны. Обратитесь к администратору.</div>}
     {staff.role !== "manager" && item.status === "open" && !item.is_suspended && <details className="form-disclosure"><summary>Запросить документ</summary><div className="staff-form-panel"><div><p>Клиент увидит название, инструкцию и срок в своём деле.</p></div><form action={createDocumentRequest} className="staff-form"><input type="hidden" name="caseId" value={id} /><label>Название документа<input name="title" required maxLength={180} /></label><label>Инструкция<textarea name="instructions" maxLength={2000} rows={3} /></label><label>Срок · Алматы (UTC+5)<input name="dueAt" type="datetime-local" /></label><label className="staff-check"><input name="required" type="checkbox" defaultChecked />Обязательный документ</label><SubmitButton>Создать запрос</SubmitButton></form></div></details>}
+    {(attachmentQueue?.error || unlinked.length > 0) && <section className="staff-list-section">
+      <div className="staff-section-heading"><h2>Вложения чата без запроса</h2></div>
+      {attachmentQueue?.error ? <p>Не удалось загрузить вложения чата.</p> : <div className="staff-work-list">
+        {unlinked.map((attachment) => <article key={attachment.id} className="staff-work-card">
+          <h3>{attachment.original_name}</h3><p>{formatDeadline(attachment.created_at)}</p>
+          {uploadsReady && <a className="staff-text-link" href={`/api/message-attachments/${attachment.id}?preview=1`}>Просмотреть</a>}
+          {attachable.length > 0 ? <form action={linkChatAttachment} className="staff-form">
+            <input type="hidden" name="caseId" value={id} />
+            <input type="hidden" name="attachmentId" value={attachment.id} />
+            <label>Запрос документа<select name="requestId" defaultValue="" required>
+              <option value="" disabled>Выберите запрос</option>
+              {attachable.map((request) => <option key={request.id} value={request.id}>{request.title}</option>)}
+            </select></label>
+            <SubmitButton>Добавить на проверку</SubmitButton>
+          </form> : <p>Создайте запрос, чтобы добавить файл на проверку.</p>}
+        </article>)}
+      </div>}
+    </section>}
     <section className="staff-list-section"><div className="staff-section-heading"><h2>Запросы</h2><span>{requests?.length ?? 0}</span></div>{requests?.length ? <div className="staff-work-list">{requests.map((request) => {
       const requestFiles = (files ?? []).filter((file) => file.request_id === request.id);
       const state = documentRequestState(requestFiles);

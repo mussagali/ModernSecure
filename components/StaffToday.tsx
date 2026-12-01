@@ -29,8 +29,8 @@ export function StaffToday({ pending, unread, overdue, unassigned, stale, review
     </section>
     {admin && <section><div className="staff-today-heading"><h2>Платежи клиентов</h2><Link href="/staff/payments">Все</Link></div>
       {payments ? <div className="staff-today-payment-grid">
-        <div data-tone="urgent"><small>Просрочено</small><strong>{formatKzt(toKztCents(payments.overdue_amount))}</strong><small>{countLabel(Number(payments.overdue_clients), "клиент", "клиента", "клиентов")}</small></div>
-        <div><small>На этой неделе</small><strong>{formatKzt(toKztCents(payments.week_amount))}</strong><small>{countLabel(Number(payments.week_installments), "платёж", "платежа", "платежей")}</small></div>
+        <Link href="/staff/payments?period=overdue" data-tone="urgent"><small>Просрочено</small><strong>{formatKzt(toKztCents(payments.overdue_amount))}</strong><small>{countLabel(Number(payments.overdue_clients), "клиент", "клиента", "клиентов")}</small></Link>
+        <Link href="/staff/payments?period=week"><small>На этой неделе</small><strong>{formatKzt(toKztCents(payments.week_amount))}</strong><small>{countLabel(Number(payments.week_installments), "платёж", "платежа", "платежей")}</small></Link>
       </div> : <p>Не удалось загрузить сводку платежей.</p>}
     </section>}
   </div>;

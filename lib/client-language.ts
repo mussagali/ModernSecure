@@ -1,7 +1,5 @@
 export type ClientLanguage = "ru" | "kk";
 
-export const clientLanguageCookie = "client_language";
-
 export function clientLanguage(value: unknown): ClientLanguage {
   return value === "kk" ? "kk" : "ru";
 }
@@ -51,4 +49,12 @@ const referenceTranslations = new Map([
 
 export function clientLabel(language: ClientLanguage, value: string) {
   return language === "kk" ? referenceTranslations.get(value) ?? value : value;
+}
+
+export function clientStageLabel(language: ClientLanguage, title: string) {
+  // The final stage is part of the process. Its actual result comes from the case record.
+  if (/^(освобождение от долгов|қарыздардан босату)[.!]?$/iu.test(title.trim())) {
+    return clientText(language, "Итог процедуры", "Рәсімнің қорытындысы");
+  }
+  return clientLabel(language, title);
 }

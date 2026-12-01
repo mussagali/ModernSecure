@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Дела без обновлений
 type StaleCase = {
   case_id: string; case_number: string; title: string; client_name: string;
   last_update_at: string; days_without_update: number; is_suspended: boolean;
-  total_count: number;
+  total_count: number; next_update_due_at: string;
 };
 
 export default async function StaleCasesPage({ searchParams }: {
@@ -37,9 +37,17 @@ export default async function StaleCasesPage({ searchParams }: {
   }
   const pages = Math.ceil(count / 25);
   return <>
-    <div className="staff-page-heading"><div><h1>Дела без обновлений</h1><p>Открытые дела, в которых клиенту давно не публиковали обновление этапа. Порог | {settings.data} дней; приостановленные дела тоже остаются под контролем.</p></div><span className="staff-role-pill">{count} дел</span></div>
+    <div className="staff-page-heading"><div><h1>Дела без обновлений</h1><p>Открытые дела, где истёк срок публикации этапа или сообщения юриста. Общий срок — {settings.data} дней.</p></div><span className="staff-role-pill">{count} дел</span></div>
     <p className="staff-case-audit-link"><Link href="/staff/cases">Все дела</Link></p>
-    {rows.length ? <div className="staff-case-list">{rows.map((item) => <Link key={item.case_id} href={`/staff/cases/${item.case_id}`} className="staff-case-list-row"><span className="staff-case-list-main"><span className="staff-case-list-meta">№ {item.case_number} · {item.client_name}</span><strong>{item.title}</strong><small>{item.is_suspended ? "Приостановлено · " : ""}Последнее обновление для клиента: {worklistDate(item.last_update_at)}</small></span><span className="staff-case-list-side"><span className="staff-signal is-overdue">{item.days_without_update} дней без обновления</span></span><span className="staff-case-list-arrow" aria-hidden="true">›</span></Link>)}</div>
+    {rows.length ? <div className="staff-work-list">{rows.map((item) => <article key={item.case_id} className="staff-work-card">
+      <div className="staff-work-head">
+        <div><span className="staff-case-list-meta">№ {item.case_number} · {item.client_name}</span><h3><Link href={`/staff/cases/${item.case_id}`}>{item.title}</Link></h3></div>
+        <span className="staff-signal is-overdue">{item.days_without_update} дней без обновления</span>
+      </div>
+      <p>{item.is_suspended ? "Приостановлено · " : ""}Последнее обновление для клиента {worklistDate(item.last_update_at)}</p>
+      <p>Срок обновления {worklistDate(item.next_update_due_at)}</p>
+      {!item.is_suspended && <Link className="staff-text-link" href={`/staff/cases/${item.case_id}/messages`}>Сообщить клиенту</Link>}
+    </article>)}</div>
       : <div className="staff-empty-box"><h3>Нет дел без обновлений</h3><p>Все доступные вам дела обновлялись в пределах установленного срока.</p></div>}
     {pages > 1 && <nav className="staff-pagination" aria-label="Страницы дел без обновлений">{page > 1 && <Link href={`/staff/cases/stale?page=${page - 1}`}>Назад</Link>}<span>Страница {page} из {pages}</span>{page < pages && <Link href={`/staff/cases/stale?page=${page + 1}`}>Далее</Link>}</nav>}
   </>;

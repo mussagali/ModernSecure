@@ -10,13 +10,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import { canPreviewFile } from "../lib/file-preview";
-import { clientDate, clientLabel, clientText, type ClientLanguage } from "../lib/client-language";
+import { clientDate, clientLabel, clientStageLabel, clientText, type ClientLanguage } from "../lib/client-language";
+import { caseChatEventHref, caseChatEventLabel } from "../lib/case-chat-event";
+import { attachCaseMessageFiles, compareCaseMessages, type CaseMessage, type CaseMessageRow, type MessageCursor } from "../lib/case-message-rows";
 import styles from "./CaseConversation.module.css";
 
-type Attachment = { id: string; original_name: string; size_bytes: number; detected_mime_type: string | null; position: number };
-type Message = { id: string; sender_user_id: string; body: string; created_at: string; message_attachments: Attachment[] };
-type MessageCursor = { created_at: string; id: string };
-type Milestone = { id: string; created_at: string; title: string };
+type Message = CaseMessage;
 
 type Props = {
   caseId: string;
@@ -28,7 +27,6 @@ type Props = {
   contactSubtitle?: string;
   phone?: string;
   language?: ClientLanguage;
-  milestones?: Milestone[];
   documentAction?: { href: string; label: string };
   quickQuestion?: string;
   viewer: "staff" | "client";
@@ -58,8 +56,7 @@ function formatSize(bytes: number) {
 function mergeMessages(current: Message[], incoming: Message[]) {
   const byId = new Map(current.map((message) => [message.id, message]));
   for (const message of incoming) byId.set(message.id, message);
-  return [...byId.values()].sort((a, b) =>
-    Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
+  return [...byId.values()].sort(compareCaseMessages);
 }
 
 function FileIcon({ image = false }: { image?: boolean }) {
@@ -67,7 +64,7 @@ function FileIcon({ image = false }: { image?: boolean }) {
     : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>;
 }
 
-export default function CaseConversation({ caseId, caseNumber, caseTitle, backHref, backLabel, contactName, contactSubtitle, phone, language = "ru", milestones, documentAction, quickQuestion, viewer, userId, clientUserId, senderNames, businessHours, responseExpectation, messages, olderCursor, canSend, unread, readControl, initialNotice, initialError }: Props) {
+export default function CaseConversation({ caseId, caseNumber, caseTitle, backHref, backLabel, contactName, contactSubtitle, phone, language = "ru", documentAction, quickQuestion, viewer, userId, clientUserId, senderNames, businessHours, responseExpectation, messages, olderCursor, canSend, unread, readControl, initialNotice, initialError }: Props) {
   const router = useRouter();
   const t = (ru: string, kk: string) => clientText(language, ru, kk);
   const goBack = backLabel ?? t("Вернуться к делу", "Іске оралу");
@@ -77,7 +74,7 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
   const followLatestRef = useRef(true);
   const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
   const keyRef = useRef<string | null>(null);
-  const latestIdRef = useRef<string | null>(messages.at(-1)?.id ?? null);
+  const syncCursorRef = useRef<MessageCursor | null>(messages.at(-1) ?? null);
   const markReadRef = useRef<() => void>(() => {});
   const [visibleMessages, setVisibleMessages] = useState(messages);
   const [previousMessages, setPreviousMessages] = useState(messages);
@@ -102,9 +99,6 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
   useEffect(() => {
     if (timelineRef.current && followLatestRef.current) timelineRef.current.scrollTop = timelineRef.current.scrollHeight;
   }, [latestMessageId]);
-  useEffect(() => {
-    latestIdRef.current = messages.at(-1)?.id ?? null;
-  }, [messages]);
   useLayoutEffect(() => {
     const snapshot = prependScrollRef.current;
     const timeline = timelineRef.current;
@@ -155,28 +149,58 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     if (!url || !key) return;
     const supabase = createBrowserClient(url, key);
     let mounted = true;
+    let pulling = false;
     const channel = supabase.channel(`case-messages:${caseId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `case_id=eq.${caseId}` }, () => {
-        if (mounted) router.refresh();
+        void checkForMessages();
       })
       .subscribe((status) => {
-        if (mounted) setConnection(status === "SUBSCRIBED" ? "live" : navigator.onLine ? "syncing" : "offline");
+        if (!mounted) return;
+        if (status === "SUBSCRIBED") void checkForMessages();
+        else setConnection(navigator.onLine ? "syncing" : "offline");
       });
     async function checkForMessages() {
-      if (!mounted || !navigator.onLine) return;
-      const { data, error } = await supabase.from("messages").select("id")
-        .eq("case_id", caseId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1);
-      if (!mounted) return;
-      if (error) { setConnection(navigator.onLine ? "syncing" : "offline"); return; }
-      setConnection("live");
-      const newest = data?.[0]?.id ?? null;
-      if (newest !== latestIdRef.current) {
-        latestIdRef.current = newest;
-        router.refresh();
+      if (!mounted || pulling || !navigator.onLine || document.visibilityState !== "visible") return;
+      pulling = true;
+      let changed = false;
+      try {
+        for (let page = 0; page < 4; page++) {
+          const cursor = syncCursorRef.current;
+          const { data, error } = await supabase.rpc("case_messages_after", {
+            p_case_id: caseId, p_after_created_at: cursor?.created_at ?? null,
+            p_after_id: cursor?.id ?? null, p_limit: 100,
+          });
+          if (!mounted) return;
+          if (error?.message.includes("Not authorized")) {
+            setVisibleMessages([]);
+            router.refresh();
+            return;
+          }
+          if (error) throw error;
+          const rows = (data ?? []) as CaseMessageRow[];
+          if (rows.length) {
+            const incoming = await attachCaseMessageFiles(supabase, rows);
+            if (!mounted) return;
+            const last = rows[rows.length - 1];
+            syncCursorRef.current = { created_at: last.created_at, id: last.id };
+            setVisibleMessages((current) => mergeMessages(current, incoming));
+            changed = true;
+          }
+          if (rows.length < 100) {
+            setConnection("live");
+            return;
+          }
+        }
+        setConnection("syncing");
+      } catch {
+        if (mounted) setConnection(navigator.onLine ? "syncing" : "offline");
+      } finally {
+        pulling = false;
+        if (mounted && changed) router.refresh();
       }
     }
     const refresh = () => { if (document.visibilityState === "visible") void checkForMessages(); };
-    const online = () => { setConnection("syncing"); router.refresh(); };
+    const online = () => { setConnection("syncing"); void checkForMessages(); };
     const offline = () => setConnection("offline");
     const interval = window.setInterval(() => { if (document.visibilityState === "visible") void checkForMessages(); }, 4_000);
     document.addEventListener("visibilitychange", refresh);
@@ -209,24 +233,9 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
         p_limit: 51,
       });
       if (error) throw new Error("Не удалось загрузить ранние сообщения. Повторите попытку.");
-      const rows = (data ?? []) as Array<Omit<Message, "message_attachments">>;
+      const rows = (data ?? []) as CaseMessageRow[];
       const shown = rows.slice(0, 50).reverse();
-      const { data: attachments, error: attachmentError } = shown.length
-        ? await supabase.from("message_attachments")
-          .select("id, message_id, original_name, size_bytes, detected_mime_type, position")
-          .in("message_id", shown.map((message) => message.id))
-        : { data: [], error: null };
-      if (attachmentError) throw new Error("Не удалось загрузить вложения истории. Повторите попытку.");
-      const byMessage = new Map<string, Attachment[]>();
-      for (const { message_id, ...file } of attachments ?? []) {
-        const list = byMessage.get(message_id) ?? [];
-        list.push(file);
-        byMessage.set(message_id, list);
-      }
-      const older = shown.map((message) => ({
-        ...message,
-        message_attachments: (byMessage.get(message.id) ?? []).sort((a, b) => a.position - b.position),
-      }));
+      const older = await attachCaseMessageFiles(supabase, shown);
       if (older.length) {
         const timeline = timelineRef.current;
         if (timeline) prependScrollRef.current = { height: timeline.scrollHeight, top: timeline.scrollTop };
@@ -311,19 +320,13 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     } finally { setSending(false); }
   }
 
-  const oldest = visibleMessages[0]?.created_at;
-  const timeline = [
-    ...visibleMessages.map((message) => ({ ...message, type: "message" as const })),
-    ...(milestones ?? []).filter((event) => !historyCursor || !oldest || Date.parse(event.created_at) >= Date.parse(oldest))
-      .map((event) => ({ ...event, type: "milestone" as const })),
-  ].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
   let previousDay = "";
   return <section className={styles.chat} data-viewer={viewer} aria-label={t(`Переписка по делу № ${caseNumber}`, `№ ${caseNumber} іс бойынша чат`)}>
     <header className={styles.header}>
       <Link href={backHref} className={styles.backButton} aria-label={goBack} title={goBack}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></Link>
       <div className={styles.avatar} aria-hidden="true">{contactName.trim().charAt(0).toUpperCase() || "С"}</div>
       <div className={styles.headerText}><h1>{contactName}</h1><span title={caseTitle}>{contactSubtitle ?? t(`Дело № ${caseNumber} · ${caseTitle}`, `№ ${caseNumber} іс · ${clientLabel(language, caseTitle)}`)}</span></div>
-      <div className={styles.headerRight}>{unread > 0 && <span className={styles.unread}>{t(`${unread} новых среди последних`, `Соңғылардың ішінде ${unread} жаңа хабарлама`)}</span>}<span className={`${styles.connection} ${connection === "live" ? styles.connectionLive : ""}`} aria-live="polite"><i aria-hidden="true" />{connection === "live" ? t("Автообновление", "Автоматты жаңарту") : connection === "offline" ? t("Нет соединения", "Байланыс жоқ") : t("Синхронизация", "Синхрондау")}</span></div>
+      <div className={styles.headerRight}>{unread > 0 && <span className={styles.unread}>{t(`Непрочитанные · ${unread}`, `Оқылмаған · ${unread}`)}</span>}<span className={`${styles.connection} ${connection === "live" ? styles.connectionLive : ""}`} aria-live="polite"><i aria-hidden="true" />{connection === "live" ? t("Автообновление", "Автоматты жаңарту") : connection === "offline" ? t("Нет соединения", "Байланыс жоқ") : t("Синхронизация", "Синхрондау")}</span></div>
       {phone && <a className={styles.phone} href={`tel:${phone}`} aria-label={t("Позвонить в компанию", "Компанияға қоңырау шалу")}><ReferenceIcon name="Phone" size={18} /></a>}
     </header>
 
@@ -338,21 +341,28 @@ export default function CaseConversation({ caseId, caseNumber, caseTitle, backHr
     </nav>}
 
     <div className={styles.timeline} ref={timelineRef} onScroll={onTimelineScroll}><div className={styles.messageStack}>
-      {timeline.length === 0 ? <div className={styles.empty}>
+      {visibleMessages.length === 0 ? <div className={styles.empty}>
         <div className={styles.emptyIcon} aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M5 7.5A3.5 3.5 0 0 1 8.5 4h15A3.5 3.5 0 0 1 27 7.5v13a3.5 3.5 0 0 1-3.5 3.5H13l-6 4v-4.5A3.5 3.5 0 0 1 5 20.5v-13Z"/><path d="M10 11h12M10 16h8"/></svg></div>
         <h2>{t("Начните разговор", "Әңгімені бастаңыз")}</h2><p>{t("Задайте вопрос или прикрепите документ.", "Сұрақ қойыңыз немесе құжат тіркеңіз.")}</p>
-      </div> : timeline.map((message) => {
+      </div> : visibleMessages.map((message) => {
         const day = clientDate(message.created_at, language);
         const showDay = day !== previousDay;
         previousDay = day;
-        if (message.type === "milestone") return <div key={`stage-${message.id}`} className={styles.messageGroup}>
+        if (message.event_kind && message.event_target_id) return <div key={message.id} id={`message-${message.id}`} className={styles.messageGroup}>
           {showDay && <div className={styles.day}><span>{day}</span></div>}
-          <div className={styles.milestone}><ReferenceIcon name="Check" size={16} />{t("Новый этап", "Жаңа кезең")} · {clientLabel(language, message.title)}</div>
+          <article className={`${styles.bubble} ${styles.other}`}>
+            <span className={styles.author}>{caseChatEventLabel(message.event_kind, language)}</span>
+            <p>{message.event_kind === "stage_published" && viewer === "client"
+              ? message.body.split("\n").map((line, index) => index === 0 ? clientStageLabel(language, line) : line).join("\n")
+              : message.body}</p>
+            <Link href={caseChatEventHref(message.event_kind, message.event_target_id, caseId, viewer)}>{t("Открыть", "Ашу")}</Link>
+            <time dateTime={message.created_at}>{clientDate(message.created_at, language, { hour: "2-digit", minute: "2-digit" })}</time>
+          </article>
         </div>;
         const own = message.sender_user_id === userId;
         const author = own ? t("Вы", "Сіз") : senderNames[message.sender_user_id]
           ?? (viewer === "staff" && message.sender_user_id === clientUserId ? contactName : t("Участник дела", "Іске қатысушы"));
-        return <div key={message.id} className={styles.messageGroup}>
+        return <div key={message.id} id={`message-${message.id}`} className={styles.messageGroup}>
           {showDay && <div className={styles.day}><span>{day}</span></div>}
           <article className={`${styles.bubble} ${own ? styles.own : styles.other}`}>
             {!own && <span className={styles.author}>{author}</span>}
